@@ -1,0 +1,11 @@
+# ansible-builder build context and generated artifacts
+/_context/
+/context/
+
+# Local image archives
+*.tar
+*.tar.gz
+
+# Python
+__pycache__/
+*.pyc

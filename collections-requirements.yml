@@ -1,0 +1,25 @@
+---
+# Galaxy collections installed into the image.
+#
+# Every entry is pinned to an exact version. Do not add a version range: the
+# build should fail loudly on an unexpected version rather than silently
+# resolve one. scripts/ee_smoke.py asserts that the versions installed in the
+# image match this file exactly.
+#
+# requires_ansible for these releases (checked against ansible-core 2.20):
+#   kubernetes.core       >= 2.16.0
+#   community.general     >= 2.19.0
+#   ansible.posix         >= 2.16.0
+#   amazon.aws            >= 2.18.0
+#   community.postgresql  >= 2.9.10
+collections:
+  - name: kubernetes.core
+    version: "6.6.0"
+  - name: community.general
+    version: "14.1.0"
+  - name: ansible.posix
+    version: "2.2.2"
+  - name: amazon.aws
+    version: "12.2.0"
+  - name: community.postgresql
+    version: "5.1.4"

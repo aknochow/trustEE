@@ -1,0 +1,122 @@
+# Design decisions
+
+Short records of decisions that are easy to get wrong later. Each one states
+what was chosen, why, and what would make it change.
+
+## ansible-core tracks the newest stream Red Hat ships for AAP, not the newest PyPI release
+
+**Decision:** pin the newest ansible-core that Red Hat ships as an execution
+environment stream for Ansible Automation Platform. At the time of writing
+that is 2.20 (2.20.12).
+
+**Why:** AAP only supports the ansible-core streams it ships (2.16 as the
+default, 2.18, and 2.20 from AAP 2.7 onward). An image carrying an ansible-core
+outside that set is not a supported configuration for the platform it is meant
+to run on, however new it is. The upstream schedule is not a good guide either:
+
+| Stream | Upstream status | Shipped by AAP |
+| --- | --- | --- |
+| 2.19 | End of life (Nov 2026) | No |
+| 2.20 | Supported | Yes, from AAP 2.7 |
+| 2.21 | Supported | No |
+| 2.22 | Supported | No — also requires Python 3.13+ on the control node |
+
+Newest is not the same as safest. 2.19 would have been the newest thing
+available when this image was first sketched, and it is already out of support.
+
+**Would change if:** Red Hat ships a newer stream (bump the pin), or AAP gains
+support for a stream this image can run. ansible-core 2.22 and later need
+Python 3.13 on the control node, so taking those means moving the base image to
+`hi/python:3.13-builder` first. That is a base-image change, not a pin bump.
+
+## psycopg2 is built from source against the system libpq
+
+**Decision:** ship `psycopg2` compiled from source against the base image's
+`libpq`, not the `psycopg2-binary` wheel.
+
+**Why:** the wheel statically bundles its own libpq and OpenSSL. Libraries
+bundled that way are invisible to image scanners — they are not RPMs and not
+Python packages — so a CVE in the bundled copy shows up nowhere. Building
+against the system library makes the dependency chain visible to the scanner
+and fixes come in with the base image rather than waiting for a wheel rebuild.
+The cost is a build toolchain (`gcc`, `python3.12-devel`, `libpq-devel`) in the
+build stages only; it is removed before the final image is assembled.
+
+**Would change if:** the build toolchain could not be kept out of the final
+image, or a platform we target could not build psycopg2 from source.
+
+## The base image is the `-builder` variant
+
+**Decision:** `hi/python:3.12-builder`, pinned by digest.
+
+**Why:** Ansible runs every task through `/bin/sh`. The runtime `hi/python`
+image does not ship a shell, so an execution environment built on it fails at
+the first task. The `-builder` variant provides `/bin/sh` (bash), and leaves
+enough of a package manager to install the runtime dependencies this image
+needs. `ansible-builder` drops to root for the build stages and the final image
+is left on uid 1000, which is what AAP expects.
+
+## No cluster CA and no hcp CLI in the image
+
+**Decision:** neither is baked in.
+
+**Why:** both are properties of the environment, not of the runtime. A CA
+baked into the image would make it trust exactly one cluster and force a
+rebuild per environment; the cluster already provides trust through
+`spec.ca` / `trustedCA`. The `hcp` CLI changes on its own schedule and is
+supplied at runtime, from a ConfigMap or an image of its own.
+
+**Would change if:** a consumer needed the CA or the CLI at a point in the job
+where the cluster or a mounted volume is not available yet.
+
+## uid 1000 has an /etc/passwd entry, with /var/lib/awx as its home
+
+**Decision:** the final image adds `trustee:x:1000:0:...:/var/lib/awx:/bin/bash`
+to `/etc/passwd`, and `/var/lib/awx` is created, owned by 1000:0, and mode
+0775.
+
+**Why:** ansible-builder leaves uid 1000 with no passwd entry. The image
+entrypoint then synthesises one, pointing at the workdir, and prefers the
+passwd home over an injected `HOME`. The observable result was that
+`HOME=/var/lib/awx`, which AWX sets for every job, was silently replaced by
+`HOME=/runner`. Both directories are writable, so nothing broke loudly — but
+the image did not do what the platform asked of it, and the failure mode this
+project exists to remove would have stayed hidden until a runtime that does not
+inject `HOME` showed up.
+
+A missing passwd entry also costs other things that assume a valid POSIX user:
+`echo ~1000`, and anything using `getent`.
+
+**Would change if:** ansible-builder starts creating the entry itself, or the
+entrypoint changes to prefer an injected `HOME` over the passwd home.
+
+## aiobotocore is deliberately not installed
+
+**Decision:** `amazon.aws` declares `aiobotocore` in its execution environment
+requirements, and this image does not install it.
+
+**Why:** only two files in `amazon.aws` import it, both EDA event-source plugins
+(`aws_sqs_queue`, `aws_cloudtrail`). No module or action plugin imports it, so
+nothing in a job template needs it. It also cannot coexist with current
+`boto3`: `aiobotocore` pins `botocore<1.43.118`, while current `boto3` requires
+`botocore` 1.44.x, so including it would mean holding `boto3` back a minor
+release for a dependency that job templates never load.
+
+**Would change if:** trustEE is used as an EDA decision environment rather than
+an execution environment. That means pinning `boto3`, `botocore`, and
+`aiobotocore` together at a mutually compatible set and dropping the exclusion
+in `execution-environment.yml`.
+
+## The Python lock is universal, not per-architecture
+
+**Decision:** one `requirements.txt`, compiled with `uv pip compile
+--universal`, covering both `linux/amd64` and `linux/arm64`.
+
+**Why:** two lock files would drift. A universal lock resolves once and carries
+hashes for every platform's artifacts, so the same file is installable on both
+architectures and a multi-arch build needs no special case. It has been
+verified by installing the lock with `--require-hashes` against both
+`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` targets.
+
+**Would change if:** a dependency could not be resolved universally, or a
+platform-specific pin became unavoidable.

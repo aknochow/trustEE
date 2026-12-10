@@ -1,0 +1,149 @@
+---
+# trustEE - a hardened execution environment for AAP automation.
+#
+# What this image is:
+#   A minimal, non-root, digest-pinned execution environment for running
+#   HyperShift, OpenShift, and AAP automation. It contains ansible-core,
+#   ansible-runner, a small pinned collection set, the oc CLI, and nothing
+#   else. Python dependencies are installed from a hash-locked lock file and
+#   collections are pinned to exact versions; the build fails rather than
+#   resolve a range.
+#
+# What this image is deliberately NOT:
+#   - No cluster CA. Trust is provided by the cluster the automation targets
+#     (spec.ca / trustedCA). A baked-in CA would pin the image to one
+#     environment and make it unusable anywhere else.
+#   - No hcp CLI. It varies per environment and is supplied at runtime from a
+#     ConfigMap or a public binary, so the image stays environment-neutral.
+#
+# Base image:
+#   registry.access.redhat.com/hi/python:3.12-builder, pinned by the
+#   multi-arch index digest. The -builder variant is required: the runtime
+#   hi/python image ships no /bin/sh, and Ansible runs every task through
+#   /bin/sh. ansible-builder switches to root for the build stages and leaves
+#   the final image on uid 1000, which AAP accepts.
+#
+# psycopg2 is built from source against the base image's libpq rather than
+# using the psycopg2-binary wheel, because the wheel statically bundles libpq
+# and OpenSSL where image scanners cannot see them. See requirements.in.
+#
+# Build:
+#   ansible-builder build --container-runtime podman --squash all \
+#     --tag trustee-ee:smoke --context ./_context --file execution-environment.yml
+#
+# --squash all is required: the Hummingbird base is ~32 filesystem layers and
+# Podman with metacopy=on cannot mount that stack plus the layers this build
+# adds.
+
+version: 3
+
+images:
+  base_image:
+    name: registry.access.redhat.com/hi/python:3.12-builder@sha256:4c1546b3a19fd961c92efff49612a59a1365d200a4452c5b0a3dfd7db68da5dd
+
+options:
+  package_manager_path: /usr/bin/dnf
+  # AAP runs execution environments as an unprivileged user. 1000 is what
+  # ansible-builder produces and what AAP accepts.
+  user: "1000"
+  # Lets an arbitrary OpenShift-assigned UID rewrite /etc/passwd at start.
+  relax_passwd_permissions: true
+  workdir: /runner
+
+dependencies:
+  python_interpreter:
+    python_path: /usr/bin/python3
+  # ansible-builder runs `pip install $ANSIBLE_INSTALL_REFS` in the base
+  # stage. Passing the hashed lock here means ansible-core itself is
+  # hash-verified, not just the dependencies installed later.
+  ansible_core:
+    package_pip: "--require-hashes -r /tmp/ee-requirements.txt"
+  galaxy: collections-requirements.yml
+  python: requirements.txt
+  # Collections declare their runtime Python needs as version ranges. Every
+  # one of those packages is already pinned in requirements.txt, so they are
+  # dropped here rather than resolved beside the lock. Two exclusions are not
+  # merely deduplication:
+  #
+  #   psycopg2-binary  community.postgresql asks for the wheel. We ship the
+  #                    source build of psycopg2 instead; the wheel would
+  #                    shadow it. See requirements.in.
+  #   aiobotocore      amazon.aws asks for it for its EDA event-source plugins
+  #                    only. No module or action plugin imports it, and its
+  #                    botocore pin (<1.43.118) conflicts with the current
+  #                    boto3/botocore, so including it would force those down a
+  #                    minor release. Deliberate omission, see
+  #                    docs/design-decisions.md.
+  #
+  # pytest and pytest-mock are test-only dependencies of community.postgresql.
+  exclude:
+    python:
+      - kubernetes
+      - requests-oauthlib
+      - jsonpatch
+      - psycopg2-binary
+      - boto3
+      - botocore
+      - aiobotocore
+      - pytest
+      - pytest-mock
+
+additional_build_steps:
+  # Runtime packages plus the toolchain needed to build psycopg2 from source.
+  # The build toolchain is removed in append_base, before the final stage is
+  # created from this one, so it never ships. libpq is installed explicitly so
+  # that removing libpq-devel does not take the runtime library with it.
+  prepend_base:
+    - RUN $PKGMGR install -y git tar gzip openssh-clients jq libpq gcc python3.12-devel libpq-devel && $PKGMGR clean all
+    # ansible-builder installs ansible_core.package_pip from this path above.
+    - COPY _build/requirements.txt /tmp/ee-requirements.txt
+  append_base:
+    - RUN $PKGMGR remove -y gcc python3.12-devel libpq-devel && $PKGMGR clean all && rm -f /tmp/ee-requirements.txt
+  # The builder stage installs the same lock again. That is a no-op once the
+  # base stage has installed it, but the toolchain is present in case pip does
+  # need to rebuild psycopg2. This stage is discarded, so nothing leaks.
+  prepend_builder:
+    - RUN $PKGMGR install -y gcc python3.12-devel libpq-devel && $PKGMGR clean all
+    - ENV PIP_OPTS="--require-hashes"
+  append_final:
+    - LABEL org.opencontainers.image.source="https://github.com/aknochow/trustEE"
+    - LABEL org.opencontainers.image.title="trustEE"
+    - LABEL org.opencontainers.image.description="A hardened execution environment for AAP automation (HyperShift, OpenShift, AAP)."
+    # AWX injects HOME=/var/lib/awx into job containers. If the directory does
+    # not exist or is not writable by the runtime user, Ansible cannot create
+    # ~/.ansible/tmp and every task fails. This is the failure mode trustEE
+    # exists to remove, so it is asserted by the smoke test too.
+    #
+    # ansible-builder leaves uid 1000 with no /etc/passwd entry. The image
+    # entrypoint then creates one pointing at the workdir (/runner) and prefers
+    # it over an injected HOME, so HOME=/var/lib/awx from AWX would be silently
+    # replaced. Adding the entry here, with the AWX home, makes HOME resolve to
+    # /var/lib/awx whether or not the runtime injects it.
+    - |
+      RUN set -eu; \
+          mkdir -p /var/lib/awx; \
+          chown 1000:0 /var/lib/awx; \
+          chmod 0775 /var/lib/awx; \
+          if ! getent passwd 1000 >/dev/null; then \
+            echo 'trustee:x:1000:0:trustEE runtime user:/var/lib/awx:/bin/bash' >> /etc/passwd; \
+          fi
+    # oc and kubectl from the public OpenShift mirror, checked against the
+    # SHA-256 the mirror publishes for this exact release. Pinned to a release,
+    # not to the moving `stable` alias, and selected per architecture so the
+    # same definition works for amd64 and arm64.
+    - ARG OC_VERSION=5.0.4
+    - ARG OC_SHA256_AMD64=97d407fa1b33525ad80eff29e366374e19536f26c6f5e1e66dc52d32929dbf4c
+    - ARG OC_SHA256_ARM64=418472ec89b76f6dbad4c688d525ef4344f273c4ae939bc086d3a1dd37d2f93d
+    - |
+      RUN set -eu; \
+          case "$(uname -m)" in \
+            x86_64)  oc_arch=amd64; oc_sum="${OC_SHA256_AMD64}" ;; \
+            aarch64) oc_arch=arm64; oc_sum="${OC_SHA256_ARM64}" ;; \
+            *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;; \
+          esac; \
+          curl -fsSL -o /tmp/oc.tar.gz \
+            "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/openshift-client-linux-${oc_arch}-rhel9-${OC_VERSION}.tar.gz"; \
+          echo "${oc_sum}  /tmp/oc.tar.gz" | sha256sum -c -; \
+          tar -xzf /tmp/oc.tar.gz -C /usr/local/bin oc kubectl; \
+          chmod 0755 /usr/local/bin/oc /usr/local/bin/kubectl; \
+          rm -f /tmp/oc.tar.gz
