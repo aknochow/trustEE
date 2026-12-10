@@ -90,6 +90,38 @@ A missing passwd entry also costs other things that assume a valid POSIX user:
 **Would change if:** ansible-builder starts creating the entry itself, or the
 entrypoint changes to prefer an injected `HOME` over the passwd home.
 
+## The oc client's own Go CVEs are dated exceptions, not silent suppressions
+
+**Decision:** the twelve fixable HIGH findings inside the `oc` binary are
+carried as per-CVE exceptions in `.trivyignore.yaml`, scoped to
+`usr/local/bin/oc` and expiring 2027-03-31.
+
+**Why:** `oc` is a prebuilt Go binary from Red Hat. Its Go dependencies
+(`golang.org/x/net`, `x/crypto`, `moby/buildkit`, `sigstore/fulcio`,
+`go-git`, `go-jose`, `distribution`, `moby/go-archive`) can only be changed by
+Red Hat re-spinning the client; nothing in this repository can rebuild them.
+The alternatives were worse: dropping `oc` removes the tool the automation
+exists to use, and excluding Go binaries from the scanner entirely would blind
+the gate to every future Go binary.
+
+Going back to a 4.x client does not help — a rootfs scan of the clients on the
+public mirror gives:
+
+| Client | Fixable HIGH/CRITICAL |
+| --- | --- |
+| 5.0.4 | 12 |
+| 4.22.25 | 17 |
+| 4.21.45 | 51 |
+
+Each exception is scoped to the one path, so a finding anywhere else still
+fails the build, and each has an expiry: when Red Hat ships a fixed client,
+the weekly rebuild picks it up and the entries should be deleted, and if they
+are not, they lapse and the gate goes red rather than hiding something newer.
+
+**Would change if:** a newer client ships with clean dependencies (delete the
+entries), or the token in use stops being acceptable for the automation (then
+the client, not the gate, needs replacing).
+
 ## kubectl is not installed, only oc
 
 **Decision:** the image ships `oc` from the OpenShift mirror and not the
