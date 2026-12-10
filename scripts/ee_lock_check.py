@@ -40,19 +40,6 @@ def normalise(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def read_pins(path: Path) -> dict[str, str]:
-    """Exact pins declared in a requirements input file."""
-    pins: dict[str, str] = {}
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or line.startswith("-"):
-            continue
-        match = REQUIREMENT.match(line)
-        if match:
-            pins[normalise(match.group("name"))] = f"{match.group('op') or ''}{match.group('version')}"
-    return pins
-
-
 def parse_input(path: Path) -> tuple[dict[str, str], list[str]]:
     """Return (exact pins, problems) for requirements.in."""
     pins: dict[str, str] = {}

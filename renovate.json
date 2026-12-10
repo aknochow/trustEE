@@ -34,7 +34,7 @@
       "datasourceTemplate": "galaxy-collection"
     },
     {
-      "description": "Direct Python pins. Renovate updates the .in file only; requirements.txt is a hash lock and must be regenerated (see README). CI does not yet enforce that they agree, so a bump PR has to relock before merge.",
+      "description": "Direct Python pins. Renovate updates the .in file only; requirements.txt is a hash lock and must be regenerated (see README). A bump that skips the relock fails CI, because scripts/ee_lock_check.py compares the two files on every pull request.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^requirements\\.in$/"
@@ -45,10 +45,11 @@
       "datasourceTemplate": "pypi"
     },
     {
-      "description": "cosign version used to verify the base and sign the image. Kept on v2 deliberately: cosign v3 does not find Red Hat's signatures.",
+      "description": "cosign version used to verify the base and sign the image. Kept on v2 deliberately: cosign v3 does not find Red Hat's signatures. The version is defined in both ee.yml and ee-publish.yml, so both files are matched; a bump that only reached one of them would leave the other pinned.",
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github/workflows/ee\\.yml$/"
+        "/^\\.github/workflows/ee\\.yml$/",
+        "/^\\.github/workflows/ee-publish\\.yml$/"
       ],
       "matchStrings": [
         "COSIGN_VERSION: (?<currentValue>v[\\d.]+)"
@@ -58,10 +59,11 @@
       "versioningTemplate": "semver"
     },
     {
-      "description": "syft version used to generate the SBOM. Bumping the version also requires updating the per-arch SHA-256 values in the same workflow step, or the build fails.",
+      "description": "syft version used to generate the SBOM. Bumping the version also requires updating the per-arch SHA-256 values in the same workflow step, or the build fails. The version is defined in both ee.yml and ee-publish.yml, so both files are matched; a bump that only reached one of them would leave the other pinned.",
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github/workflows/ee\\.yml$/"
+        "/^\\.github/workflows/ee\\.yml$/",
+        "/^\\.github/workflows/ee-publish\\.yml$/"
       ],
       "matchStrings": [
         "SYFT_VERSION: (?<currentValue>v[\\d.]+)"

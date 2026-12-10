@@ -53,6 +53,11 @@ env:
 jobs:
   publish:
     name: "Publish EE (${{ matrix.arch }})"
+    # workflow_dispatch can be started against any branch that contains this
+    # file, and its on: block cannot restrict the ref. Without this guard a
+    # collaborator could publish and sign an unmerged branch under the
+    # production :main-<arch> tags.
+    if: github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
