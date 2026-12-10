@@ -83,7 +83,7 @@ Every build has to clear these before anything is published:
 | Repository scan | `scripts/ee_repo_scan.py` fails on credential-shaped strings, internal-only hostnames, home directory paths, and private IPs |
 | Lock consistency | `scripts/ee_lock_check.py` fails if `requirements.txt` disagrees with `requirements.in`, or if a direct pin is not exact |
 | SBOM | syft produces an SPDX document, uploaded per build and attested to the image |
-| Build provenance | `actions/attest-build-provenance` attests how the published image was built, stored with GitHub and pushed to the registry |
+| Build provenance | `actions/attest-build-provenance` attests how the published image was built, stored with GitHub and pushed to the registry. Runs once the repository is public: GitHub does not persist attestations for user-owned private repositories |
 
 Exceptions to the vulnerability gate live in `.trivyignore.yaml`. Each one
 needs a reason, a narrow scope, and an `expired_at` date, so an exception stops
@@ -115,7 +115,10 @@ cosign verify \
 ```
 
 Verify the build provenance as well, which binds the digest to the workflow,
-repository and commit that produced it:
+repository and commit that produced it. This is available once the repository is
+public; GitHub refuses to persist attestations for user-owned private
+repositories, so a private build is signed and SBOM-attested but not
+provenance-attested:
 
 ```bash
 gh attestation verify oci://ghcr.io/aknochow/trustee-ee@sha256:<digest> \

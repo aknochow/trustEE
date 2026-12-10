@@ -157,6 +157,28 @@ or index change the way a recompile-and-diff would.
 **Would change if:** the lock stops being generated from the input file, or a
 build step regenerates it and verifies the result during the image build.
 
+## Build provenance is gated on the repository being public
+
+**Decision:** the SLSA provenance attestation and its verification run only when
+`github.event.repository.visibility == 'public'`, and a notice is emitted when
+they are skipped.
+
+**Why:** not a preference. On the first real publish, `attest-build-provenance`
+failed with `Feature not available for user-owned private repositories`, and
+the run went red after the image had already been pushed and signed. GitHub
+does not persist attestations for private repositories owned by a user
+account.
+
+The alternatives were worse: `continue-on-error` would hide a broken provenance
+path forever, and removing the step would mean nobody notices it is missing.
+An explicit condition plus a notice in the run summary states the actual
+posture — signed and SBOM-attested, provenance missing — and turns itself on
+with no code change once the repository is public.
+
+**Would change if:** the repository moves to an organisation with GitHub
+Advanced Security, or GitHub makes attestations available to private user
+repositories. Then drop the condition and verify a real attestation.
+
 ## Security scanners run from the base ref, not from the change under review
 
 **Decision:** the repository scan and the lock check execute the copy of the
