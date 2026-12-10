@@ -45,29 +45,39 @@ jobs:
           path: trusted
           persist-credentials: false
 
-      # The trusted copy is preferred. The fallback exists only for the change
-      # that first lands a scanner: the base commit cannot contain a script it
-      # has never seen, so there is nothing trusted to run yet. It is a warning,
-      # not silent, and it applies to exactly one pull request.
-      - name: Scan for secrets and internal references
+      # The trusted copies are preferred. The fallback exists only for the
+      # change that first lands a scanner: the base commit cannot contain a
+      # script it has never seen, so there is nothing trusted to run yet. It is
+      # a warning, not silent, and it applies to exactly one pull request.
+      #
+      # Resolved once here rather than in each step: the same rule in two places
+      # is the kind of duplication that diverges.
+      - name: Resolve the trusted scanners
+        id: scanners
         run: |
           set -euo pipefail
-          script=trusted/scripts/ee_repo_scan.py
-          if [ ! -f "$script" ]; then
-            script=tree/scripts/ee_repo_scan.py
-            echo "::warning title=Trusted scanner missing::ee_repo_scan.py is not on the base ref, so the pull request's own copy is being run. Expected only while the scanner is first landing."
+          missing=""
+          for name in ee_repo_scan.py ee_lock_check.py; do
+            [ -f "trusted/scripts/$name" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning title=Trusted scanner missing::${missing} not on the base ref; running the copy under review. Expected only while a scanner is first landing."
           fi
-          python3 "$script" --root tree
+          for name in scan:ee_repo_scan.py lock:ee_lock_check.py; do
+            key="${name%%:*}"
+            file="${name##*:}"
+            if [ -f "trusted/scripts/$file" ]; then
+              echo "${key}=trusted/scripts" >> "$GITHUB_OUTPUT"
+            else
+              echo "${key}=tree/scripts" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+      - name: Scan for secrets and internal references
+        run: python3 ${{ steps.scanners.outputs.scan }}/ee_repo_scan.py --root tree
 
       # The image installs requirements.txt, so a bump to requirements.in that
       # is not accompanied by a regenerated lock would silently ship the old
       # version. Cheap, offline, deterministic.
       - name: Check the Python lock matches its input pins
-        run: |
-          set -euo pipefail
-          script=trusted/scripts/ee_lock_check.py
-          if [ ! -f "$script" ]; then
-            script=tree/scripts/ee_lock_check.py
-            echo "::warning title=Trusted lock check missing::ee_lock_check.py is not on the base ref, so the pull request's own copy is being run. Expected only while the check is first landing."
-          fi
-          python3 "$script" --root tree
+        run: python3 ${{ steps.scanners.outputs.lock }}/ee_lock_check.py --root tree
