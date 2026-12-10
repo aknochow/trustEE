@@ -12,9 +12,12 @@ name: Publish execution environment
 # The build steps are duplicated from ee.yml rather than shared. A reusable
 # workflow or a rebuild-free handoff would remove the duplication, but the
 # handoff costs a multi-hundred-megabyte artifact per architecture and the
-# indirection hides the trust boundary that justifies the split. Drift is not
-# silent: this workflow runs on every push to main, so a stale copy fails
-# immediately.
+# indirection hides the trust boundary that justifies the split.
+#
+# Be precise about what that costs: drift in a shared input fails loudly, but a
+# gate added to ee.yml alone is not detected here — this workflow would simply
+# publish without it. Both files have to be edited together, and a change that
+# touches only one of them is a review defect, not something CI will catch.
 #
 # Multi-arch manifests, :latest and semver tags belong to the release process,
 # so this publishes one tag per architecture.
@@ -68,7 +71,12 @@ jobs:
       # against this repository.
       attestations: write
     strategy:
-      fail-fast: false
+      # Cancel the sibling architecture when one fails, so a broken build does
+      # not leave the other tag moved. This narrows but does not close the
+      # window: if a job fails after it has pushed, that architecture's tag is
+      # already updated. The release process makes the pair consistent by
+      # publishing a manifest from both digests only when both exist.
+      fail-fast: true
       matrix:
         include:
           - runner: ubuntu-latest

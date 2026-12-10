@@ -83,18 +83,30 @@ def parse_lock(path: Path) -> tuple[dict[str, str], dict[str, int]]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
+        "--root",
+        type=Path,
+        default=REPO_ROOT,
+        help="tree to check (default: the repository this script lives in)",
+    )
+    parser.add_argument(
         "--requirements-in",
         type=Path,
-        default=REPO_ROOT / "requirements.in",
-        help="input file with direct pins",
+        default=None,
+        help="input file with direct pins (default: <root>/requirements.in)",
     )
     parser.add_argument(
         "--lock",
         type=Path,
-        default=REPO_ROOT / "requirements.txt",
-        help="hash-locked output file",
+        default=None,
+        help="hash-locked output file (default: <root>/requirements.txt)",
     )
     args = parser.parse_args()
+
+    root = args.root.resolve()
+    if args.requirements_in is None:
+        args.requirements_in = root / "requirements.in"
+    if args.lock is None:
+        args.lock = root / "requirements.txt"
 
     for path in (args.requirements_in, args.lock):
         if not path.is_file():

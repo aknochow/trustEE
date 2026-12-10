@@ -21,6 +21,7 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import re
 import subprocess
 import sys
@@ -98,11 +99,11 @@ ORG_DOMAIN = re.compile(r"\b([a-z0-9][a-z0-9.-]*\.redhat\.com)\b")
 ALLOWLIST: dict[tuple[str, str], str] = {}
 
 
-def tracked_files() -> list[Path]:
+def tracked_files(root: Path) -> list[Path]:
     try:
         out = subprocess.run(
             ["git", "ls-files", "-z"],
-            cwd=REPO_ROOT,
+            cwd=root,
             capture_output=True,
             text=True,
             check=True,
@@ -110,7 +111,7 @@ def tracked_files() -> list[Path]:
         ).stdout
     except subprocess.TimeoutExpired:
         sys.exit("git ls-files did not return within 60s; is the index locked?")
-    return [REPO_ROOT / name for name in out.split("\0") if name]
+    return [root / name for name in out.split("\0") if name]
 
 
 def is_binary(path: Path) -> bool:
@@ -143,9 +144,19 @@ def scan_file(path: Path) -> list[tuple[str, int, str, str]]:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=REPO_ROOT,
+        help="tree to scan (default: the repository this script lives in)",
+    )
+    args = parser.parse_args()
+    root = args.root.resolve()
+
     failures = 0
-    for path in tracked_files():
-        display = path.relative_to(REPO_ROOT).as_posix()
+    for path in tracked_files(root):
+        display = path.relative_to(root).as_posix()
         if is_binary(path):
             continue
         for rule, number, description, line in scan_file(path):

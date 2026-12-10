@@ -157,6 +157,25 @@ or index change the way a recompile-and-diff would.
 **Would change if:** the lock stops being generated from the input file, or a
 build step regenerates it and verifies the result during the image build.
 
+## Security scanners run from the base ref, not from the change under review
+
+**Decision:** the repository scan and the lock check execute the copy of the
+script from the pull request's base commit, with `--root` pointed at the
+checked-out pull request tree.
+
+**Why:** a gate that runs the pull request's own copy of itself can be turned
+off by the pull request it is meant to check — add a credential, and edit the
+scanner to skip that pattern. The script is the policy, so the policy has to
+come from somewhere the change cannot alter. Scanning the pull request tree
+with a trusted scanner keeps the check honest.
+
+This does not extend to the smoke test: that gate is testing the image built
+from the change, so running it from the change is the point.
+
+**Would change if:** GitHub provides first-class support for running a
+repository-hosted check from the base ref, or these checks are replaced by a
+third-party action pinned by digest.
+
 ## Publishing is its own workflow, so pull requests never hold write tokens
 
 **Decision:** `ee.yml` builds and gates with `contents: read` only; a separate
@@ -172,9 +191,14 @@ publish cannot be abused by a run that is not.
 The two files repeat the build steps. A reusable workflow would remove the
 duplication, and handing the built image from one job to another would cost a
 multi-hundred-megabyte artifact per architecture against a small private-repo
-storage quota. The duplication is tolerable because drift is loud rather than
-silent: the publish workflow runs on every push to `main`, so a stale copy
-fails immediately.
+storage quota.
+
+What the duplication costs, stated honestly: a change to a shared input fails
+loudly in both, but a gate added to `ee.yml` alone is **not** detected by
+`ee-publish.yml`, which would publish without it. Both files must be edited
+together, and a change touching only one is a review defect rather than
+something CI catches. The gate that would catch it — comparing the shared steps
+in the two files — is tracked with the posture-monitoring work.
 
 **Would change if:** GitHub supports per-step credentials, or the build becomes
 cheap enough to factor into a reusable workflow without hiding the trust

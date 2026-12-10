@@ -42,7 +42,10 @@ permissions: {}
 
 concurrency:
   group: ee-${{ github.ref }}
-  cancel-in-progress: false
+  # Safe here: this workflow builds, gates and uploads an artifact, and
+  # publishes nothing, so a superseded run has nothing half-finished to leave
+  # behind. The publish workflow is the opposite.
+  cancel-in-progress: true
 
 env:
   COSIGN_VERSION: v2.5.3

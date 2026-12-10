@@ -5,6 +5,12 @@ name: Repository scan
 # has to run on every change, not only on changes to the execution environment
 # definition. A credential added to README.md is exactly the case a path filter
 # would miss.
+#
+# The scanner runs from the base ref, not from the pull request tree. A gate
+# that executes the pull request's own copy of itself can be switched off by the
+# pull request it is meant to check: add a credential, and edit the scanner to
+# ignore it. So the pull request tree is checked out to be scanned, and the
+# script doing the scanning comes from the base commit.
 
 on:
   pull_request:
@@ -23,16 +29,27 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check out repository
+      - name: Check out the tree under review
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the trusted scanner
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # On a pull request this is the base commit; on a push or a manual run
+          # there is no pull request to be protected from, so it is the run's
+          # own commit.
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
           persist-credentials: false
 
       - name: Scan for secrets and internal references
-        run: python3 scripts/ee_repo_scan.py
+        run: python3 trusted/scripts/ee_repo_scan.py --root tree
 
       # The image installs requirements.txt, so a bump to requirements.in that
       # is not accompanied by a regenerated lock would silently ship the old
       # version. Cheap, offline, deterministic.
       - name: Check the Python lock matches its input pins
-        run: python3 scripts/ee_lock_check.py
+        run: python3 trusted/scripts/ee_lock_check.py --root tree
