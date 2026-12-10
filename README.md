@@ -71,6 +71,47 @@ cannot drift from its definition without the test failing.
 CI builds the image and runs this test on every pull request that touches the
 definition, the lock files, or the test itself.
 
+## Security gates
+
+Every build has to clear these before anything is published:
+
+| Gate | What it enforces |
+| --- | --- |
+| Base signature | `scripts/ee_verify_base.sh` checks Red Hat's signature on the digest-pinned base against a vendored key before the image is built |
+| Smoke test | The image's advertised properties, asserted inside the image |
+| Vulnerability gate | Trivy, failing on fixable HIGH or CRITICAL findings |
+| Repository scan | `scripts/ee_repo_scan.py` fails on credential-shaped strings, internal-only hostnames, home directory paths, and private IPs |
+| SBOM | syft produces an SPDX document, uploaded per build and attested to the image |
+
+Exceptions to the vulnerability gate live in `.trivyignore.yaml`. Each one
+needs a reason, a narrow scope, and an `expired_at` date, so an exception stops
+applying on its own instead of quietly becoming permanent.
+
+A weekly scheduled build re-runs all of the above against the unchanged
+definition, so base image fixes surface even when nothing in the repository
+changed.
+
+## Publishing
+
+`main` publishes to `ghcr.io/aknochow/trustee-ee` as one tag per architecture,
+`:main-amd64` and `:main-arm64`. Each is signed keyless with the workflow's
+GitHub Actions identity, has its SBOM attested, and is verified again in the
+same run. Multi-arch manifests and semver tags are release concerns, not build
+concerns.
+
+Verify a published image before trusting it:
+
+```bash
+cosign verify \
+  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee.yml@refs/heads/main" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  ghcr.io/aknochow/trustee-ee@sha256:<digest>
+```
+
+Use cosign v2. cosign v3 does not read the signature location Red Hat and GHCR
+use for these images and reports `no matching signatures`, which makes a
+correctly signed image look unsigned.
+
 ## Updating a pin
 
 1. Change the version in `requirements.in` or `collections-requirements.yml`.
@@ -83,3 +124,13 @@ definition, the lock files, or the test itself.
 
 3. Rebuild and run the smoke test. The smoke test fails if the image and the
    definition disagree, so the pin and the image cannot drift apart silently.
+
+`oc` is bumped by hand: the version and the per-architecture SHA-256 values are
+build arguments in `execution-environment.yml` and must be updated together,
+which the build enforces by checking the published checksum before installing.
+
+`renovate.json` covers the base image digest, collection versions, Python pins,
+and the scanner versions. Renovate only acts once its app is installed on the
+repository; until then those pins are bumped by hand. A Renovate PR that bumps
+`requirements.in` must also regenerate `requirements.txt` — the image installs
+the lock, not the input file.

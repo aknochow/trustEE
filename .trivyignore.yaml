@@ -1,0 +1,14 @@
+# Trivy exceptions for the execution environment.
+#
+# The gate is severity HIGH,CRITICAL with --ignore-unfixed and exit code 1, so
+# anything fixable fails the build. An entry here is the only way to merge a
+# known finding, and each entry needs three things:
+#
+#   - a statement saying why the finding does not apply, or why it cannot be
+#     fixed yet
+#   - a scope narrow enough not to cover future findings by accident
+#   - an expired_at date, so the exception stops applying on its own instead of
+#     quietly becoming permanent
+#
+# Reviewable, dated exceptions only. An entry without a reason is a bug.
+vulnerabilities: []

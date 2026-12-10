@@ -90,6 +90,27 @@ A missing passwd entry also costs other things that assume a valid POSIX user:
 **Would change if:** ansible-builder starts creating the entry itself, or the
 entrypoint changes to prefer an injected `HOME` over the passwd home.
 
+## cosign stays on v2, because v3 cannot see Red Hat's signatures
+
+**Decision:** pin cosign v2.5.3 for base verification and for signing and
+verifying the published image.
+
+**Why:** this is not a preference, it is an observed behaviour. Against the
+same digest of the same base image, cosign v2.5.3 reports the signatures and
+verifies them against Red Hat's key, while cosign v3.1.6 reports
+`no matching signatures exist`. A v3 verifier therefore makes a correctly
+signed base look unsigned, and the obvious response — turn the check off — is
+the wrong one.
+
+`scripts/ee_verify_base.sh` refuses to run on anything other than v2 and says
+why, so the failure mode is a clear message rather than a confusing "unsigned
+base" error. The same command in the README verifies a published image, so
+consumers hit the same behaviour.
+
+**Would change if:** cosign v3 gains support for the signature location these
+images use. Then bump the pin in the workflow, drop the version guard, and
+re-verify both the base and a published image before merging.
+
 ## aiobotocore is deliberately not installed
 
 **Decision:** `amazon.aws` declares `aiobotocore` in its execution environment

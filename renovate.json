@@ -1,0 +1,71 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard", ":semanticCommits"],
+  "timezone": "UTC",
+  "pinDigests": true,
+  "labels": ["dependencies"],
+  "customManagers": [
+    {
+      "description": "Digest-pinned base image in the EE definition",
+      "customType": "regex",
+      "managerFilePatterns": ["/^execution-environment\\.yml$/"],
+      "matchStrings": [
+        "name: (?<depName>registry\\.access\\.redhat\\.com/[\\w.\\-/]+):(?<currentValue>[\\w.\\-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Pinned Galaxy collections",
+      "customType": "regex",
+      "managerFilePatterns": ["/^collections-requirements\\.yml$/"],
+      "matchStrings": [
+        "- name: (?<depName>[\\w.]+)\\s*\\n\\s+version: \"(?<currentValue>[\\d.]+)\""
+      ],
+      "datasourceTemplate": "galaxy-collection"
+    },
+    {
+      "description": "Direct Python pins. Renovate updates the .in file only; requirements.txt is a hash lock and must be regenerated (see README). CI does not yet enforce that they agree, so a bump PR has to relock before merge.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^requirements\\.in$/"],
+      "matchStrings": ["^(?<depName>[\\w.\\-]+)==(?<currentValue>[\\w.]+)$"],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "description": "cosign version used to verify the base and sign the image. Kept on v2 deliberately: cosign v3 does not find Red Hat's signatures.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ee\\.yml$/"],
+      "matchStrings": ["COSIGN_VERSION: (?<currentValue>v[\\d.]+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "sigstore/cosign",
+      "versioningTemplate": "semver"
+    },
+    {
+      "description": "syft version used to generate the SBOM. Bumping the version also requires updating the per-arch SHA-256 values in the same workflow step, or the build fails.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ee\\.yml$/"],
+      "matchStrings": ["SYFT_VERSION: (?<currentValue>v[\\d.]+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "anchore/syft",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "ansible-core tracks the newest stream Red Hat ships for AAP, not the newest PyPI release. Bump it deliberately, see docs/design-decisions.md.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["ansible-core"],
+      "enabled": false
+    },
+    {
+      "description": "Collection and Python pins land as reviewable PRs, one dependency family per PR.",
+      "matchDatasources": ["galaxy-collection", "pypi"],
+      "groupName": null,
+      "separateMultipleMajor": true
+    },
+    {
+      "description": "Action and image digest updates are routine and safe to group.",
+      "matchDatasources": ["docker", "github-releases", "github-tags"],
+      "groupName": "pinned tooling digests"
+    }
+  ]
+}
