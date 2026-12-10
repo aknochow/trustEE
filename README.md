@@ -27,7 +27,7 @@ The design rules:
 | Base image | `registry.access.redhat.com/hi/python:3.12-builder` | `execution-environment.yml` (digest) |
 | ansible-core, ansible-runner, Python libraries | PyPI | `requirements.in` / `requirements.txt` (hash-locked) |
 | Collections | Ansible Galaxy | `collections-requirements.yml` |
-| `oc`, `kubectl` | OpenShift mirror | `execution-environment.yml` (version + SHA-256) |
+| `oc` | OpenShift mirror | `execution-environment.yml` (version + SHA-256) |
 
 Runtime properties: runs as uid 1000, working directory `/runner`, `/bin/sh`
 present (Ansible requires it), and `/var/lib/awx` owned and writable by the
@@ -64,12 +64,67 @@ The smoke test runs inside the image and asserts the properties above: uid
 1000, `/bin/sh`, `/runner` as the working directory, `/var/lib/awx` writable
 under `HOME=/var/lib/awx`, ansible-core and ansible-runner at their pinned
 versions, every collection in `collections-requirements.yml` at its exact
-pinned version, `oc` and `kubectl` present, and an ad-hoc Ansible task running
+pinned version, `oc` present, and an ad-hoc Ansible task running
 end to end. Expected versions are read from the repository files, so the image
 cannot drift from its definition without the test failing.
 
 CI builds the image and runs this test on every pull request that touches the
 definition, the lock files, or the test itself.
+
+## Security gates
+
+Every build has to clear these before anything is published:
+
+| Gate | What it enforces |
+| --- | --- |
+| Base signature | `scripts/ee_verify_base.sh` checks Red Hat's signature on the digest-pinned base against a vendored key before the image is built |
+| Smoke test | The image's advertised properties, asserted inside the image |
+| Vulnerability gate | Trivy, failing on fixable HIGH or CRITICAL findings |
+| Repository scan | `scripts/ee_repo_scan.py` fails on credential-shaped strings, internal-only hostnames, home directory paths, and private IPs |
+| Lock consistency | `scripts/ee_lock_check.py` fails if `requirements.txt` disagrees with `requirements.in`, or if a direct pin is not exact |
+| SBOM | syft produces an SPDX document, uploaded per build and attested to the image |
+| Build provenance | `actions/attest-build-provenance` attests how the published image was built, stored with GitHub and pushed to the registry |
+
+Exceptions to the vulnerability gate live in `.trivyignore.yaml`. Each one
+needs a reason, a narrow scope, and an `expired_at` date, so an exception stops
+applying on its own instead of quietly becoming permanent.
+
+A weekly scheduled build re-runs the image gates against the unchanged
+definition, so base image fixes surface even when nothing in the repository
+changed.
+
+The repository scan runs on every pull request and every push to `main`, with
+no path filter, because a credential can land in any file. The image gates run
+when something that affects the image changes.
+
+## Publishing
+
+`main` publishes to `ghcr.io/aknochow/trustee-ee` as one tag per architecture,
+`:main-amd64` and `:main-arm64`. Each is signed keyless with the workflow's
+GitHub Actions identity, has its SBOM attested, and is verified again in the
+same run. Multi-arch manifests and semver tags are release concerns, not build
+concerns.
+
+Verify a published image before trusting it:
+
+```bash
+cosign verify \
+  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/heads/main" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  ghcr.io/aknochow/trustee-ee@sha256:<digest>
+```
+
+Verify the build provenance as well, which binds the digest to the workflow,
+repository and commit that produced it:
+
+```bash
+gh attestation verify oci://ghcr.io/aknochow/trustee-ee@sha256:<digest> \
+  --repo aknochow/trustEE
+```
+
+Use cosign v2. cosign v3 does not read the signature location Red Hat and GHCR
+use for these images and reports `no matching signatures`, which makes a
+correctly signed image look unsigned.
 
 ## Updating a pin
 
@@ -83,3 +138,14 @@ definition, the lock files, or the test itself.
 
 3. Rebuild and run the smoke test. The smoke test fails if the image and the
    definition disagree, so the pin and the image cannot drift apart silently.
+
+`oc` is bumped by hand: the version and the per-architecture SHA-256 values are
+build arguments in `execution-environment.yml` and must be updated together,
+which the build enforces by checking the published checksum before installing.
+
+`renovate.json` covers the base image digest, collection versions, Python pins,
+and the scanner versions. Renovate only acts once its app is installed on the
+repository; until then those pins are bumped by hand. A Renovate PR that bumps
+`requirements.in` without regenerating `requirements.txt` fails CI: the image
+installs the lock, not the input file, so the two are checked against each
+other on every pull request.

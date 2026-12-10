@@ -1,0 +1,152 @@
+name: Execution environment
+
+# Build and gate the execution environment on pull requests, on a schedule,
+# and on demand.
+#
+# This workflow is read-only on purpose: it holds no ability to push a package
+# or mint an OIDC token, so no action it runs can publish or sign, however a
+# guard is written. Publishing lives in ee-publish.yml, which grants those
+# permissions only for the main-branch run that actually uses them. The two
+# files repeat the build steps rather than sharing them; see the comment in
+# ee-publish.yml.
+#
+# Gates, all of which must pass:
+#   - the base image's Red Hat signature is verified against a vendored key
+#   - the smoke test asserts the image's advertised properties
+#   - Trivy fails the build on fixable HIGH or CRITICAL findings
+#
+# Repository hygiene is scanned separately and without a path filter, in
+# repo-scan.yml.
+
+on:
+  pull_request:
+    paths: &ee_paths
+      - execution-environment.yml
+      - collections-requirements.yml
+      - requirements.in
+      - requirements.txt
+      - scripts/ee_smoke.py
+      - scripts/ee_verify_base.sh
+      - execution-environment-redhat-key.pem
+      - .trivyignore.yaml
+      - .github/ee-builder-requirements.txt
+      - .github/workflows/ee.yml
+      - .github/workflows/ee-publish.yml
+  schedule:
+    # Mondays, 06:00 UTC. Rebuilds from the unchanged definition so base image
+    # and dependency fixes surface without a commit.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ee-${{ github.ref }}
+  # Safe here: this workflow builds, gates and uploads an artifact, and
+  # publishes nothing, so a superseded run has nothing half-finished to leave
+  # behind. The publish workflow is the opposite.
+  cancel-in-progress: true
+
+env:
+  COSIGN_VERSION: v2.5.3
+  SYFT_VERSION: v1.57.2
+
+jobs:
+  build:
+    name: "EE (${{ matrix.arch }})"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install ansible-builder
+        run: |
+          python3 -m pip install --user --require-hashes -r .github/ee-builder-requirements.txt
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          # cosign v3 does not find Red Hat's signatures and reports
+          # "no matching signatures", which would make a valid base look
+          # unsigned. Pinned to v2 deliberately; see scripts/ee_verify_base.sh.
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Install syft
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          case "$ARCH" in
+            amd64) sum=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b ;;
+            arm64) sum=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6 ;;
+            *) echo "unsupported architecture $ARCH" >&2; exit 1 ;;
+          esac
+          curl -fsSL -o syft.tar.gz \
+            "https://github.com/anchore/syft/releases/download/${SYFT_VERSION}/syft_${SYFT_VERSION#v}_linux_${ARCH}.tar.gz"
+          echo "${sum}  syft.tar.gz" | sha256sum -c -
+          tar -xzf syft.tar.gz syft
+          mkdir -p "$HOME/.local/bin"
+          mv syft "$HOME/.local/bin/syft"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify the base image signature
+        run: scripts/ee_verify_base.sh
+
+      - name: Build the image
+        run: |
+          ansible-builder build \
+            --container-runtime podman \
+            --squash all \
+            --tag trustee-ee:smoke \
+            --context "$RUNNER_TEMP/ee-context" \
+            --file execution-environment.yml \
+            --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${{ github.ref_name }} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
+
+      - name: Smoke test
+        run: python3 scripts/ee_smoke.py --image trustee-ee:smoke
+
+      - name: Save image archive
+        run: podman save --format docker-archive -o "$RUNNER_TEMP/trustee-ee.tar" trustee-ee:smoke
+
+      - name: Report vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          input: ${{ runner.temp }}/trustee-ee.tar
+          format: table
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: "0"
+          ignore-unfixed: "false"
+
+      - name: Fail on fixable high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          input: ${{ runner.temp }}/trustee-ee.tar
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: "true"
+          trivyignores: .trivyignore.yaml
+
+      - name: Generate SBOM
+        run: syft "docker-archive:${RUNNER_TEMP}/trustee-ee.tar" -o spdx-json=sbom.spdx.json
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sbom-${{ matrix.arch }}
+          path: sbom.spdx.json
+          if-no-files-found: error

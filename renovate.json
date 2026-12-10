@@ -1,0 +1,116 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits"
+  ],
+  "timezone": "UTC",
+  "pinDigests": true,
+  "labels": [
+    "dependencies"
+  ],
+  "customManagers": [
+    {
+      "description": "Digest-pinned base image in the EE definition",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^execution-environment\\.yml$/"
+      ],
+      "matchStrings": [
+        "name: (?<depName>registry\\.access\\.redhat\\.com/[\\w.\\-/]+):(?<currentValue>[\\w.\\-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Pinned Galaxy collections",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^collections-requirements\\.yml$/"
+      ],
+      "matchStrings": [
+        "- name: (?<depName>[\\w.]+)\\s*\\n\\s+version: \"(?<currentValue>[\\d.]+)\""
+      ],
+      "datasourceTemplate": "galaxy-collection"
+    },
+    {
+      "description": "Direct Python pins. Renovate updates the .in file only; requirements.txt is a hash lock and must be regenerated (see README). A bump that skips the relock fails CI, because scripts/ee_lock_check.py compares the two files on every pull request.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^requirements\\.in$/"
+      ],
+      "matchStrings": [
+        "^(?<depName>[\\w.\\-]+)==(?<currentValue>[\\w.]+)$"
+      ],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "description": "cosign version used to verify the base and sign the image. Kept on v2 deliberately: cosign v3 does not find Red Hat's signatures. The version is defined in both ee.yml and ee-publish.yml, so both files are matched; a bump that only reached one of them would leave the other pinned.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ee\\.yml$/",
+        "/^\\.github/workflows/ee-publish\\.yml$/"
+      ],
+      "matchStrings": [
+        "COSIGN_VERSION: (?<currentValue>v[\\d.]+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "sigstore/cosign",
+      "versioningTemplate": "semver"
+    },
+    {
+      "description": "syft version used to generate the SBOM. Bumping the version also requires updating the per-arch SHA-256 values in the same workflow step, or the build fails. The version is defined in both ee.yml and ee-publish.yml, so both files are matched; a bump that only reached one of them would leave the other pinned.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ee\\.yml$/",
+        "/^\\.github/workflows/ee-publish\\.yml$/"
+      ],
+      "matchStrings": [
+        "SYFT_VERSION: (?<currentValue>v[\\d.]+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "anchore/syft",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "ansible-core tracks the newest stream Red Hat ships for AAP, not the newest PyPI release. Bump it deliberately, see docs/design-decisions.md.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchPackageNames": [
+        "ansible-core"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "cosign must stay on v2: v3 does not find Red Hat's images signatures and reports 'no matching signatures'. Allow 2.x bumps, never the major bump the design decision forbids.",
+      "matchDatasources": [
+        "github-releases"
+      ],
+      "matchPackageNames": [
+        "sigstore/cosign"
+      ],
+      "allowedVersions": "<3.0.0"
+    },
+    {
+      "description": "Collection and Python pins land as reviewable PRs, one dependency family per PR.",
+      "matchDatasources": [
+        "galaxy-collection",
+        "pypi"
+      ],
+      "groupName": null,
+      "separateMultipleMajor": true
+    },
+    {
+      "description": "Action and image digest updates are routine and safe to group.",
+      "matchDatasources": [
+        "docker",
+        "github-releases",
+        "github-tags"
+      ],
+      "groupName": "pinned tooling digests"
+    }
+  ]
+}

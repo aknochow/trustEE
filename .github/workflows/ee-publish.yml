@@ -1,0 +1,242 @@
+name: Publish execution environment
+
+# Build, gate, sign and publish the execution environment on main.
+#
+# This is a separate workflow from ee.yml, not a guarded job inside it, because
+# that is the only way to keep packages: write and id-token: write away from
+# pull request runs. Step-level `if:` guards narrow which steps execute, not
+# which token the job holds: every action in a job shares its token, so a
+# compromised or careless action could use write permissions that no step
+# guards. Here the permissions exist only on a run that is allowed to publish.
+#
+# The build steps are duplicated from ee.yml rather than shared. A reusable
+# workflow or a rebuild-free handoff would remove the duplication, but the
+# handoff costs a multi-hundred-megabyte artifact per architecture and the
+# indirection hides the trust boundary that justifies the split.
+#
+# Be precise about what that costs: drift in a shared input fails loudly, but a
+# gate added to ee.yml alone is not detected here — this workflow would simply
+# publish without it. Both files have to be edited together, and a change that
+# touches only one of them is a review defect, not something CI will catch.
+#
+# Multi-arch manifests, :latest and semver tags belong to the release process,
+# so this publishes one tag per architecture.
+
+on:
+  push:
+    branches:
+      - main
+    paths: &ee_paths
+      - execution-environment.yml
+      - collections-requirements.yml
+      - requirements.in
+      - requirements.txt
+      - scripts/ee_smoke.py
+      - scripts/ee_verify_base.sh
+      - execution-environment-redhat-key.pem
+      - .trivyignore.yaml
+      - .github/ee-builder-requirements.txt
+      - .github/workflows/ee.yml
+      - .github/workflows/ee-publish.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ee-publish-${{ github.ref }}
+  # Never cancel a publish midway: a half-pushed manifest is worse than a slow
+  # one.
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/aknochow/trustee-ee
+  COSIGN_VERSION: v2.5.3
+  SYFT_VERSION: v1.57.2
+
+jobs:
+  publish:
+    name: "Publish EE (${{ matrix.arch }})"
+    # workflow_dispatch can be started against any branch that contains this
+    # file, and its on: block cannot restrict the ref. Without this guard a
+    # collaborator could publish and sign an unmerged branch under the
+    # production :main-<arch> tags.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      # Required by actions/attest-build-provenance to record the attestation
+      # against this repository.
+      attestations: write
+    strategy:
+      # Cancel the sibling architecture when one fails, so a broken build does
+      # not leave the other tag moved. This narrows but does not close the
+      # window: if a job fails after it has pushed, that architecture's tag is
+      # already updated. The release process makes the pair consistent by
+      # publishing a manifest from both digests only when both exist.
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install ansible-builder
+        run: |
+          python3 -m pip install --user --require-hashes -r .github/ee-builder-requirements.txt
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          # cosign v3 does not find Red Hat's signatures and reports
+          # "no matching signatures", which would make a valid base look
+          # unsigned. Pinned to v2 deliberately; see scripts/ee_verify_base.sh.
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Install syft
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          case "$ARCH" in
+            amd64) sum=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b ;;
+            arm64) sum=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6 ;;
+            *) echo "unsupported architecture $ARCH" >&2; exit 1 ;;
+          esac
+          curl -fsSL -o syft.tar.gz \
+            "https://github.com/anchore/syft/releases/download/${SYFT_VERSION}/syft_${SYFT_VERSION#v}_linux_${ARCH}.tar.gz"
+          echo "${sum}  syft.tar.gz" | sha256sum -c -
+          tar -xzf syft.tar.gz syft
+          mkdir -p "$HOME/.local/bin"
+          mv syft "$HOME/.local/bin/syft"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify the base image signature
+        run: scripts/ee_verify_base.sh
+
+      - name: Build the image
+        run: |
+          ansible-builder build \
+            --container-runtime podman \
+            --squash all \
+            --tag trustee-ee:smoke \
+            --context "$RUNNER_TEMP/ee-context" \
+            --file execution-environment.yml \
+            --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${{ github.ref_name }} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
+
+      - name: Smoke test
+        run: python3 scripts/ee_smoke.py --image trustee-ee:smoke
+
+      - name: Save image archive
+        run: podman save --format docker-archive -o "$RUNNER_TEMP/trustee-ee.tar" trustee-ee:smoke
+
+      - name: Report vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          input: ${{ runner.temp }}/trustee-ee.tar
+          format: table
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: "0"
+          ignore-unfixed: "false"
+
+      - name: Fail on fixable high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          input: ${{ runner.temp }}/trustee-ee.tar
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: "true"
+          trivyignores: .trivyignore.yaml
+
+      - name: Generate SBOM
+        run: syft "docker-archive:${RUNNER_TEMP}/trustee-ee.tar" -o spdx-json=sbom.spdx.json
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sbom-${{ matrix.arch }}
+          path: sbom.spdx.json
+          if-no-files-found: error
+
+      - name: Log in to GHCR
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | podman login --username "$GHCR_USER" --password-stdin ghcr.io
+          printf '%s' "$GHCR_TOKEN" | cosign login ghcr.io --username "$GHCR_USER" --password-stdin
+
+      - name: Push architecture image
+        id: push
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          ref="${IMAGE}:main-${ARCH}"
+          podman tag trustee-ee:smoke "$ref"
+          podman push --digestfile "$RUNNER_TEMP/digest" "$ref"
+          printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
+
+      - name: Sign architecture image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}" >/dev/null
+
+      - name: Attest SBOM
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign attest --yes --predicate sbom.spdx.json --type spdxjson "${IMAGE}@${DIGEST}" >/dev/null
+
+      # SLSA build provenance: attests how the image was built, not just what
+      # is inside it. Written to GitHub's attestation store and pushed to the
+      # registry, so a consumer can verify provenance without trusting this
+      # workflow's word for it.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Verify build provenance
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          gh attestation verify "oci://${IMAGE}@${DIGEST}" \
+            --repo "${{ github.repository }}"
+
+      # The signature is worthless if nothing checks it. Binding the identity
+      # to this repository and this workflow file means a signature produced
+      # anywhere else does not pass.
+      - name: Verify the published signature
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          cosign verify \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${IMAGE}@${DIGEST}" >/dev/null
+
+      - name: Record the published digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          {
+            echo "### Published \`${IMAGE}:main-${ARCH}\`"
+            echo
+            echo "\`${IMAGE}@${DIGEST}\`"
+            echo
+            echo "Signed and verified with cosign; SBOM and build provenance attested."
+          } >> "$GITHUB_STEP_SUMMARY"

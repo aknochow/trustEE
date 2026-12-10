@@ -106,9 +106,20 @@ additional_build_steps:
     - RUN $PKGMGR install -y gcc python3.12-devel libpq-devel && $PKGMGR clean all
     - ENV PIP_OPTS="--require-hashes"
   append_final:
+    # Labels. Everything here describes THIS image; the base image's OCI labels
+    # are inherited through the build and are therefore wrong for this image
+    # (they still say version 3.12.16, url python.org and the base's vcs-ref),
+    # so the ones that matter are overridden. Without this, a consumer or a
+    # registry UI reads the base image's metadata as if it were ours.
+    - ARG TRUSTEE_VERSION=0.0.0-dev
+    - ARG TRUSTEE_REVISION=unknown
     - LABEL org.opencontainers.image.source="https://github.com/aknochow/trustEE"
     - LABEL org.opencontainers.image.title="trustEE"
     - LABEL org.opencontainers.image.description="A hardened execution environment for AAP automation (HyperShift, OpenShift, AAP)."
+    - LABEL org.opencontainers.image.url="https://github.com/aknochow/trustEE"
+    - LABEL org.opencontainers.image.documentation="https://github.com/aknochow/trustEE#readme"
+    - LABEL org.opencontainers.image.version="${TRUSTEE_VERSION}"
+    - LABEL org.opencontainers.image.revision="${TRUSTEE_REVISION}"
     # AWX injects HOME=/var/lib/awx into job containers. If the directory does
     # not exist or is not writable by the runtime user, Ansible cannot create
     # ~/.ansible/tmp and every task fails. This is the failure mode trustEE
@@ -127,10 +138,17 @@ additional_build_steps:
           if ! getent passwd 1000 >/dev/null; then \
             echo 'trustee:x:1000:0:trustEE runtime user:/var/lib/awx:/bin/bash' >> /etc/passwd; \
           fi
-    # oc and kubectl from the public OpenShift mirror, checked against the
-    # SHA-256 the mirror publishes for this exact release. Pinned to a release,
-    # not to the moving `stable` alias, and selected per architecture so the
-    # same definition works for amd64 and arm64.
+    # oc from the public OpenShift mirror, checked against the SHA-256 the
+    # mirror publishes for this exact release. Pinned to a release, not to the
+    # moving `stable` alias, and selected per architecture so the same
+    # definition works for amd64 and arm64.
+    #
+    # Only oc is installed, not the kubectl that ships in the same archive.
+    # oc covers the kubectl use cases for OpenShift automation, and the
+    # bundled kubectl in this release carries a dozen fixable HIGH findings
+    # from its Go dependencies that cannot be updated independently of the
+    # archive. Shipping less and clearing the vulnerability gate beats
+    # shipping a convenience binary with known, unfixable-in-place findings.
     - ARG OC_VERSION=5.0.4
     - ARG OC_SHA256_AMD64=97d407fa1b33525ad80eff29e366374e19536f26c6f5e1e66dc52d32929dbf4c
     - ARG OC_SHA256_ARM64=418472ec89b76f6dbad4c688d525ef4344f273c4ae939bc086d3a1dd37d2f93d
@@ -144,6 +162,6 @@ additional_build_steps:
           curl -fsSL -o /tmp/oc.tar.gz \
             "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/openshift-client-linux-${oc_arch}-rhel9-${OC_VERSION}.tar.gz"; \
           echo "${oc_sum}  /tmp/oc.tar.gz" | sha256sum -c -; \
-          tar -xzf /tmp/oc.tar.gz -C /usr/local/bin oc kubectl; \
-          chmod 0755 /usr/local/bin/oc /usr/local/bin/kubectl; \
+          tar -xzf /tmp/oc.tar.gz -C /usr/local/bin oc; \
+          chmod 0755 /usr/local/bin/oc; \
           rm -f /tmp/oc.tar.gz

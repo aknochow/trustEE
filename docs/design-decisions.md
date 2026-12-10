@@ -90,6 +90,147 @@ A missing passwd entry also costs other things that assume a valid POSIX user:
 **Would change if:** ansible-builder starts creating the entry itself, or the
 entrypoint changes to prefer an injected `HOME` over the passwd home.
 
+## The oc client's own Go CVEs are dated exceptions, not silent suppressions
+
+**Decision:** the twelve fixable HIGH findings inside the `oc` binary are
+carried as per-CVE exceptions in `.trivyignore.yaml`, scoped to
+`usr/local/bin/oc` and expiring 2027-03-31.
+
+**Why:** `oc` is a prebuilt Go binary from Red Hat. Its Go dependencies
+(`golang.org/x/net`, `x/crypto`, `moby/buildkit`, `sigstore/fulcio`,
+`go-git`, `go-jose`, `distribution`, `moby/go-archive`) can only be changed by
+Red Hat re-spinning the client; nothing in this repository can rebuild them.
+The alternatives were worse: dropping `oc` removes the tool the automation
+exists to use, and excluding Go binaries from the scanner entirely would blind
+the gate to every future Go binary.
+
+Going back to a 4.x client does not help — a rootfs scan of the clients on the
+public mirror gives:
+
+| Client | Fixable HIGH/CRITICAL |
+| --- | --- |
+| 5.0.4 | 12 |
+| 4.22.25 | 17 |
+| 4.21.45 | 51 |
+
+Each exception is scoped to the one path, so a finding anywhere else still
+fails the build, and each has an expiry: when Red Hat ships a fixed client,
+the weekly rebuild picks it up and the entries should be deleted, and if they
+are not, they lapse and the gate goes red rather than hiding something newer.
+
+**Would change if:** a newer client ships with clean dependencies (delete the
+entries), or the token in use stops being acceptable for the automation (then
+the client, not the gate, needs replacing).
+
+## kubectl is not installed, only oc
+
+**Decision:** the image ships `oc` from the OpenShift mirror and not the
+`kubectl` that comes in the same archive.
+
+**Why:** `oc` covers the kubectl use cases for OpenShift automation, and the
+`kubectl` bundled in the 5.0.4 archive carries twelve fixable HIGH findings in
+its Go dependencies (`golang.org/x/net`, `x/crypto`, `moby/buildkit`,
+`sigstore/fulcio` and others). Those cannot be updated independently of the
+archive, and bumped only when Red Hat re-spins it. Shipping a convenience
+binary that keeps the vulnerability gate red is worse than not shipping it:
+the alternative is a dozen dated exceptions that would hide the next real
+finding in the same binary.
+
+**Would change if:** a later OpenShift client release ships a `kubectl` with
+clean Go dependencies, or a consumer genuinely needs `kubectl` as a separate
+binary. Either way the gate decides it, not preference.
+
+## Lock drift is a CI failure, not a review responsibility
+
+**Decision:** `scripts/ee_lock_check.py` runs on every pull request and fails
+when `requirements.in` and `requirements.txt` disagree, when a direct pin is
+not exact, or when a locked distribution has no hash.
+
+**Why:** the image installs the lock. A change to only the input file has no
+effect on what ships, so a dependency bump to `requirements.in` without a
+regenerated lock looks like a merged upgrade while the image keeps the old
+version. That is a silent failure with a security consequence, and it is the
+first thing a dependency bot will do once Renovate is enabled. The check is
+offline and compares the files as written, so it cannot drift with a resolver
+or index change the way a recompile-and-diff would.
+
+**Would change if:** the lock stops being generated from the input file, or a
+build step regenerates it and verifies the result during the image build.
+
+## Security scanners run from the base ref, not from the change under review
+
+**Decision:** the repository scan and the lock check execute the copy of the
+script from the pull request's base commit, with `--root` pointed at the
+checked-out pull request tree.
+
+**Why:** a gate that runs the pull request's own copy of itself can be turned
+off by the pull request it is meant to check — add a credential, and edit the
+scanner to skip that pattern. The script is the policy, so the policy has to
+come from somewhere the change cannot alter. Scanning the pull request tree
+with a trusted scanner keeps the check honest.
+
+This does not extend to the smoke test: that gate is testing the image built
+from the change, so running it from the change is the point.
+
+One consequence: the change that first introduces a scanner has no trusted
+copy to run, because the base commit cannot contain a script it has never seen.
+For that one pull request the workflow falls back to the copy under review and
+emits a `::warning::` annotation so it is visible rather than quiet. From the
+next commit on the base copy exists and the fallback never triggers.
+
+**Would change if:** GitHub provides first-class support for running a
+repository-hosted check from the base ref, or these checks are replaced by a
+third-party action pinned by digest.
+
+## Publishing is its own workflow, so pull requests never hold write tokens
+
+**Decision:** `ee.yml` builds and gates with `contents: read` only; a separate
+`ee-publish.yml` does the same build on `main` and additionally pushes, signs,
+attests and verifies, with `packages: write` and `id-token: write`.
+
+**Why:** guarding the publish steps with `if:` narrows which steps run, not
+which token the job holds. Every action in a job shares the job token, so a
+compromised or careless action in a pull request run would inherit write
+permissions it never uses. Permissions that only exist on a run allowed to
+publish cannot be abused by a run that is not.
+
+The two files repeat the build steps. A reusable workflow would remove the
+duplication, and handing the built image from one job to another would cost a
+multi-hundred-megabyte artifact per architecture against a small private-repo
+storage quota.
+
+What the duplication costs, stated honestly: a change to a shared input fails
+loudly in both, but a gate added to `ee.yml` alone is **not** detected by
+`ee-publish.yml`, which would publish without it. Both files must be edited
+together, and a change touching only one is a review defect rather than
+something CI catches. The gate that would catch it — comparing the shared steps
+in the two files — is tracked with the posture-monitoring work.
+
+**Would change if:** GitHub supports per-step credentials, or the build becomes
+cheap enough to factor into a reusable workflow without hiding the trust
+boundary.
+
+## cosign stays on v2, because v3 cannot see Red Hat's signatures
+
+**Decision:** pin cosign v2.5.3 for base verification and for signing and
+verifying the published image.
+
+**Why:** this is not a preference, it is an observed behaviour. Against the
+same digest of the same base image, cosign v2.5.3 reports the signatures and
+verifies them against Red Hat's key, while cosign v3.1.6 reports
+`no matching signatures exist`. A v3 verifier therefore makes a correctly
+signed base look unsigned, and the obvious response — turn the check off — is
+the wrong one.
+
+`scripts/ee_verify_base.sh` refuses to run on anything other than v2 and says
+why, so the failure mode is a clear message rather than a confusing "unsigned
+base" error. The same command in the README verifies a published image, so
+consumers hit the same behaviour.
+
+**Would change if:** cosign v3 gains support for the signature location these
+images use. Then bump the pin in the workflow, drop the version guard, and
+re-verify both the base and a published image before merging.
+
 ## aiobotocore is deliberately not installed
 
 **Decision:** `amazon.aws` declares `aiobotocore` in its execution environment
