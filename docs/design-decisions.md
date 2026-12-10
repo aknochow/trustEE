@@ -90,6 +90,24 @@ A missing passwd entry also costs other things that assume a valid POSIX user:
 **Would change if:** ansible-builder starts creating the entry itself, or the
 entrypoint changes to prefer an injected `HOME` over the passwd home.
 
+## kubectl is not installed, only oc
+
+**Decision:** the image ships `oc` from the OpenShift mirror and not the
+`kubectl` that comes in the same archive.
+
+**Why:** `oc` covers the kubectl use cases for OpenShift automation, and the
+`kubectl` bundled in the 5.0.4 archive carries twelve fixable HIGH findings in
+its Go dependencies (`golang.org/x/net`, `x/crypto`, `moby/buildkit`,
+`sigstore/fulcio` and others). Those cannot be updated independently of the
+archive, and bumped only when Red Hat re-spins it. Shipping a convenience
+binary that keeps the vulnerability gate red is worse than not shipping it:
+the alternative is a dozen dated exceptions that would hide the next real
+finding in the same binary.
+
+**Would change if:** a later OpenShift client release ships a `kubectl` with
+clean Go dependencies, or a consumer genuinely needs `kubectl` as a separate
+binary. Either way the gate decides it, not preference.
+
 ## cosign stays on v2, because v3 cannot see Red Hat's signatures
 
 **Decision:** pin cosign v2.5.3 for base verification and for signing and

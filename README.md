@@ -27,7 +27,7 @@ The design rules:
 | Base image | `registry.access.redhat.com/hi/python:3.12-builder` | `execution-environment.yml` (digest) |
 | ansible-core, ansible-runner, Python libraries | PyPI | `requirements.in` / `requirements.txt` (hash-locked) |
 | Collections | Ansible Galaxy | `collections-requirements.yml` |
-| `oc`, `kubectl` | OpenShift mirror | `execution-environment.yml` (version + SHA-256) |
+| `oc` | OpenShift mirror | `execution-environment.yml` (version + SHA-256) |
 
 Runtime properties: runs as uid 1000, working directory `/runner`, `/bin/sh`
 present (Ansible requires it), and `/var/lib/awx` owned and writable by the
@@ -64,7 +64,7 @@ The smoke test runs inside the image and asserts the properties above: uid
 1000, `/bin/sh`, `/runner` as the working directory, `/var/lib/awx` writable
 under `HOME=/var/lib/awx`, ansible-core and ansible-runner at their pinned
 versions, every collection in `collections-requirements.yml` at its exact
-pinned version, `oc` and `kubectl` present, and an ad-hoc Ansible task running
+pinned version, `oc` present, and an ad-hoc Ansible task running
 end to end. Expected versions are read from the repository files, so the image
 cannot drift from its definition without the test failing.
 

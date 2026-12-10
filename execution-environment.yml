@@ -127,10 +127,17 @@ additional_build_steps:
           if ! getent passwd 1000 >/dev/null; then \
             echo 'trustee:x:1000:0:trustEE runtime user:/var/lib/awx:/bin/bash' >> /etc/passwd; \
           fi
-    # oc and kubectl from the public OpenShift mirror, checked against the
-    # SHA-256 the mirror publishes for this exact release. Pinned to a release,
-    # not to the moving `stable` alias, and selected per architecture so the
-    # same definition works for amd64 and arm64.
+    # oc from the public OpenShift mirror, checked against the SHA-256 the
+    # mirror publishes for this exact release. Pinned to a release, not to the
+    # moving `stable` alias, and selected per architecture so the same
+    # definition works for amd64 and arm64.
+    #
+    # Only oc is installed, not the kubectl that ships in the same archive.
+    # oc covers the kubectl use cases for OpenShift automation, and the
+    # bundled kubectl in this release carries a dozen fixable HIGH findings
+    # from its Go dependencies that cannot be updated independently of the
+    # archive. Shipping less and clearing the vulnerability gate beats
+    # shipping a convenience binary with known, unfixable-in-place findings.
     - ARG OC_VERSION=5.0.4
     - ARG OC_SHA256_AMD64=97d407fa1b33525ad80eff29e366374e19536f26c6f5e1e66dc52d32929dbf4c
     - ARG OC_SHA256_ARM64=418472ec89b76f6dbad4c688d525ef4344f273c4ae939bc086d3a1dd37d2f93d
@@ -144,6 +151,6 @@ additional_build_steps:
           curl -fsSL -o /tmp/oc.tar.gz \
             "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/openshift-client-linux-${oc_arch}-rhel9-${OC_VERSION}.tar.gz"; \
           echo "${oc_sum}  /tmp/oc.tar.gz" | sha256sum -c -; \
-          tar -xzf /tmp/oc.tar.gz -C /usr/local/bin oc kubectl; \
-          chmod 0755 /usr/local/bin/oc /usr/local/bin/kubectl; \
+          tar -xzf /tmp/oc.tar.gz -C /usr/local/bin oc; \
+          chmod 0755 /usr/local/bin/oc; \
           rm -f /tmp/oc.tar.gz

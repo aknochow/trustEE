@@ -11,4 +11,20 @@
 #     quietly becoming permanent
 #
 # Reviewable, dated exceptions only. An entry without a reason is a bug.
-vulnerabilities: []
+vulnerabilities:
+  # pip 26.3 vendors pkg_resources from setuptools 70.3.0. The advisory is a
+  # path traversal in setuptools.package_index.PackageIndex. pip's vendored
+  # copy is a single-module shim: /usr/local/lib/python3.12/site-packages/
+  # pip/_vendor/pkg_resources/ contains only __init__.py, with no
+  # package_index module, and setuptools itself is not installed in the image,
+  # so the vulnerable code is not present. Verified by listing the vendored
+  # package in the built image.
+  #
+  # Re-check when pip updates its vendored setuptools; the expiry forces that.
+  - id: CVE-2025-47273
+    purls:
+      - pkg:pypi/setuptools@70.3.0
+    statement: >-
+      vulnerable module (package_index) is not present in pip's vendored
+      pkg_resources shim, and setuptools is not installed separately
+    expired_at: 2027-01-31

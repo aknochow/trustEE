@@ -14,9 +14,7 @@ the image, the way AAP would use it:
   * every collection in collections-requirements.yml is installed at exactly
     the pinned version, with nothing installed beyond the collections those
     declare as their own dependencies
-  * oc is present at the pinned version, and kubectl runs and reports a
-    client version (it carries the Kubernetes version from the oc release, so
-    it is not compared against the oc pin)
+  * oc is present at the pinned version
   * an ad-hoc Ansible task runs end to end under that HOME, which is the
     failure mode this image is meant to remove
 
@@ -183,9 +181,11 @@ extra = sorted(dependencies & set(installed))
 if extra:
     print(f"        note  collections pulled in as dependencies: {', '.join(extra)}")
 
-# oc and kubectl.
-# oc. The client reports several version-ish values (clientVersion.gitVersion
-# is a build string like 5.0.0-2026...; kustomizeVersion is unrelated), so the
+# oc, and the absence of the kubectl that ships in the same archive (see
+# execution-environment.yml for why it is not installed).
+#
+# The client reports several version-ish values (clientVersion.gitVersion is a
+# build string like 5.0.0-2026...; kustomizeVersion is unrelated), so the
 # release version is read explicitly instead of searching the output for the
 # pinned string, which could match a different field and pass for the wrong
 # reason.
@@ -205,23 +205,11 @@ if result.returncode == 0:
         f"got {version or 'unparseable'}",
     )
 
-result = sh(["kubectl", "version", "--client", "-o", "json"])
-report(result.returncode == 0, "kubectl is present", first_line(result.stderr))
-if result.returncode == 0:
-    # kubectl carries the Kubernetes version that ships in the oc release, not
-    # the oc version (oc 5.0.4 ships kubectl 1.36.5), so it is reported rather
-    # than compared against the oc pin. The tarball it comes from is pinned by
-    # SHA-256, so the binary itself is already pinned; this only proves the
-    # binary runs and reports a version.
-    try:
-        kubectl_version = json.loads(result.stdout)["clientVersion"]["gitVersion"]
-    except (ValueError, KeyError, AttributeError):
-        kubectl_version = ""
-    report(
-        bool(kubectl_version),
-        "kubectl reports a client version",
-        kubectl_version or "unparseable",
-    )
+# kubectl is deliberately not installed: see execution-environment.yml.
+report(
+    not os.path.exists("/usr/local/bin/kubectl"),
+    "kubectl is not installed",
+)
 
 # End to end: run an actual task the way AAP does, with HOME=/var/lib/awx.
 result = sh(["ansible", "localhost", "-m", "ansible.builtin.ping"])
