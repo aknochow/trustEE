@@ -64,6 +64,9 @@ jobs:
       contents: read
       packages: write
       id-token: write
+      # Required by actions/attest-build-provenance to record the attestation
+      # against this repository.
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -186,6 +189,25 @@ jobs:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: cosign attest --yes --predicate sbom.spdx.json --type spdxjson "${IMAGE}@${DIGEST}" >/dev/null
 
+      # SLSA build provenance: attests how the image was built, not just what
+      # is inside it. Written to GitHub's attestation store and pushed to the
+      # registry, so a consumer can verify provenance without trusting this
+      # workflow's word for it.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Verify build provenance
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          gh attestation verify "oci://${IMAGE}@${DIGEST}" \
+            --repo "${{ github.repository }}"
+
       # The signature is worthless if nothing checks it. Binding the identity
       # to this repository and this workflow file means a signature produced
       # anywhere else does not pass.
@@ -208,5 +230,5 @@ jobs:
             echo
             echo "\`${IMAGE}@${DIGEST}\`"
             echo
-            echo "Signed and verified with cosign, SBOM attested."
+            echo "Signed and verified with cosign; SBOM and build provenance attested."
           } >> "$GITHUB_STEP_SUMMARY"
