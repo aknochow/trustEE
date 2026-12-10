@@ -1,0 +1,32 @@
+name: Repository scan
+
+# Deliberately not path-filtered. The gate is advertised as repository-wide
+# (secrets, internal-only hostnames, home directory paths, private IPs), so it
+# has to run on every change, not only on changes to the execution environment
+# definition. A credential added to README.md is exactly the case a path filter
+# would miss.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  repo-scan:
+    name: Repository scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan for secrets and internal references
+        run: python3 scripts/ee_repo_scan.py

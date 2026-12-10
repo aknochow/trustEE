@@ -87,9 +87,13 @@ Exceptions to the vulnerability gate live in `.trivyignore.yaml`. Each one
 needs a reason, a narrow scope, and an `expired_at` date, so an exception stops
 applying on its own instead of quietly becoming permanent.
 
-A weekly scheduled build re-runs all of the above against the unchanged
+A weekly scheduled build re-runs the image gates against the unchanged
 definition, so base image fixes surface even when nothing in the repository
 changed.
+
+The repository scan runs on every pull request and every push to `main`, with
+no path filter, because a credential can land in any file. The image gates run
+when something that affects the image changes.
 
 ## Publishing
 
@@ -103,7 +107,7 @@ Verify a published image before trusting it:
 
 ```bash
 cosign verify \
-  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee.yml@refs/heads/main" \
+  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/heads/main" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   ghcr.io/aknochow/trustee-ee@sha256:<digest>
 ```

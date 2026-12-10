@@ -140,6 +140,29 @@ finding in the same binary.
 clean Go dependencies, or a consumer genuinely needs `kubectl` as a separate
 binary. Either way the gate decides it, not preference.
 
+## Publishing is its own workflow, so pull requests never hold write tokens
+
+**Decision:** `ee.yml` builds and gates with `contents: read` only; a separate
+`ee-publish.yml` does the same build on `main` and additionally pushes, signs,
+attests and verifies, with `packages: write` and `id-token: write`.
+
+**Why:** guarding the publish steps with `if:` narrows which steps run, not
+which token the job holds. Every action in a job shares the job token, so a
+compromised or careless action in a pull request run would inherit write
+permissions it never uses. Permissions that only exist on a run allowed to
+publish cannot be abused by a run that is not.
+
+The two files repeat the build steps. A reusable workflow would remove the
+duplication, and handing the built image from one job to another would cost a
+multi-hundred-megabyte artifact per architecture against a small private-repo
+storage quota. The duplication is tolerable because drift is loud rather than
+silent: the publish workflow runs on every push to `main`, so a stale copy
+fails immediately.
+
+**Would change if:** GitHub supports per-step credentials, or the build becomes
+cheap enough to factor into a reusable workflow without hiding the trust
+boundary.
+
 ## cosign stays on v2, because v3 cannot see Red Hat's signatures
 
 **Decision:** pin cosign v2.5.3 for base verification and for signing and

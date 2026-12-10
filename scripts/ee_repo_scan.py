@@ -41,19 +41,6 @@ PUBLIC_HOSTS = {
     "www.redhat.com",
 }
 
-# Third-party hosts that must not trip the internal-host rule.
-PUBLIC_HOST_SUFFIXES = (
-    ".github.com",
-    ".githubusercontent.com",
-    ".openshift.com",
-    ".pythonhosted.org",
-    ".sigstore.dev",
-    ".pypi.org",
-    ".redhat.io",
-    ".ansible.com",
-    ".ghcr.io",
-)
-
 # Rules are (name, compiled pattern, description). Written so this file does
 # not match its own patterns.
 RULES = [
@@ -112,13 +99,17 @@ ALLOWLIST: dict[tuple[str, str], str] = {}
 
 
 def tracked_files() -> list[Path]:
-    out = subprocess.run(
-        ["git", "ls-files", "-z"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "-z"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+    except subprocess.TimeoutExpired:
+        sys.exit("git ls-files did not return within 60s; is the index locked?")
     return [REPO_ROOT / name for name in out.split("\0") if name]
 
 
@@ -129,7 +120,7 @@ def is_binary(path: Path) -> bool:
         return True
 
 
-def scan_file(path: Path, display: str) -> list[tuple[str, int, str, str]]:
+def scan_file(path: Path) -> list[tuple[str, int, str, str]]:
     findings = []
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -145,8 +136,6 @@ def scan_file(path: Path, display: str) -> list[tuple[str, int, str, str]]:
             host = match.group(1)
             if host in PUBLIC_HOSTS:
                 continue
-            if host.endswith(PUBLIC_HOST_SUFFIXES):
-                continue
             findings.append(
                 ("internal-host", number, f"organisation host {host}", line.strip())
             )
@@ -159,7 +148,7 @@ def main() -> int:
         display = path.relative_to(REPO_ROOT).as_posix()
         if is_binary(path):
             continue
-        for rule, number, description, line in scan_file(path, display):
+        for rule, number, description, line in scan_file(path):
             if (rule, display) in ALLOWLIST:
                 continue
             failures += 1
