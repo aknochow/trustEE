@@ -172,6 +172,12 @@ with a trusted scanner keeps the check honest.
 This does not extend to the smoke test: that gate is testing the image built
 from the change, so running it from the change is the point.
 
+One consequence: the change that first introduces a scanner has no trusted
+copy to run, because the base commit cannot contain a script it has never seen.
+For that one pull request the workflow falls back to the copy under review and
+emits a `::warning::` annotation so it is visible rather than quiet. From the
+next commit on the base copy exists and the fallback never triggers.
+
 **Would change if:** GitHub provides first-class support for running a
 repository-hosted check from the base ref, or these checks are replaced by a
 third-party action pinned by digest.
