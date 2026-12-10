@@ -140,6 +140,23 @@ finding in the same binary.
 clean Go dependencies, or a consumer genuinely needs `kubectl` as a separate
 binary. Either way the gate decides it, not preference.
 
+## Lock drift is a CI failure, not a review responsibility
+
+**Decision:** `scripts/ee_lock_check.py` runs on every pull request and fails
+when `requirements.in` and `requirements.txt` disagree, when a direct pin is
+not exact, or when a locked distribution has no hash.
+
+**Why:** the image installs the lock. A change to only the input file has no
+effect on what ships, so a dependency bump to `requirements.in` without a
+regenerated lock looks like a merged upgrade while the image keeps the old
+version. That is a silent failure with a security consequence, and it is the
+first thing a dependency bot will do once Renovate is enabled. The check is
+offline and compares the files as written, so it cannot drift with a resolver
+or index change the way a recompile-and-diff would.
+
+**Would change if:** the lock stops being generated from the input file, or a
+build step regenerates it and verifies the result during the image build.
+
 ## Publishing is its own workflow, so pull requests never hold write tokens
 
 **Decision:** `ee.yml` builds and gates with `contents: read` only; a separate

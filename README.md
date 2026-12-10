@@ -81,6 +81,7 @@ Every build has to clear these before anything is published:
 | Smoke test | The image's advertised properties, asserted inside the image |
 | Vulnerability gate | Trivy, failing on fixable HIGH or CRITICAL findings |
 | Repository scan | `scripts/ee_repo_scan.py` fails on credential-shaped strings, internal-only hostnames, home directory paths, and private IPs |
+| Lock consistency | `scripts/ee_lock_check.py` fails if `requirements.txt` disagrees with `requirements.in`, or if a direct pin is not exact |
 | SBOM | syft produces an SPDX document, uploaded per build and attested to the image |
 
 Exceptions to the vulnerability gate live in `.trivyignore.yaml`. Each one
@@ -136,5 +137,6 @@ which the build enforces by checking the published checksum before installing.
 `renovate.json` covers the base image digest, collection versions, Python pins,
 and the scanner versions. Renovate only acts once its app is installed on the
 repository; until then those pins are bumped by hand. A Renovate PR that bumps
-`requirements.in` must also regenerate `requirements.txt` — the image installs
-the lock, not the input file.
+`requirements.in` without regenerating `requirements.txt` fails CI: the image
+installs the lock, not the input file, so the two are checked against each
+other on every pull request.

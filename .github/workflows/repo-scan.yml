@@ -30,3 +30,9 @@ jobs:
 
       - name: Scan for secrets and internal references
         run: python3 scripts/ee_repo_scan.py
+
+      # The image installs requirements.txt, so a bump to requirements.in that
+      # is not accompanied by a regenerated lock would silently ship the old
+      # version. Cheap, offline, deterministic.
+      - name: Check the Python lock matches its input pins
+        run: python3 scripts/ee_lock_check.py
