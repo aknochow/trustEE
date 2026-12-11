@@ -94,7 +94,10 @@ additional_build_steps:
   # created from this one, so it never ships. libpq is installed explicitly so
   # that removing libpq-devel does not take the runtime library with it.
   prepend_base:
-    - RUN $PKGMGR install -y git tar gzip openssh-clients jq libpq gcc python3.12-devel libpq-devel && $PKGMGR clean all
+    # curl is already in the base, but relying on that makes an undeclared
+    # dependency: a base update could drop it and break a playbook at run time.
+    # Declaring it costs nothing and makes the dependency real.
+    - RUN $PKGMGR install -y git tar gzip openssh-clients jq curl libpq gcc python3.12-devel libpq-devel && $PKGMGR clean all
     # ansible-builder installs ansible_core.package_pip from this path above.
     - COPY _build/requirements.txt /tmp/ee-requirements.txt
   append_base:
@@ -131,6 +134,17 @@ additional_build_steps:
     # it over an injected HOME, so HOME=/var/lib/awx from AWX would be silently
     # replaced. Adding the entry here, with the AWX home, makes HOME resolve to
     # /var/lib/awx whether or not the runtime injects it.
+    # Absence of cluster CLIs is a property of the image, so the build refuses
+    # to produce one that has them. This is deliberately separate from the smoke
+    # test: a build-time failure cannot be skipped, and it names what appeared.
+    - |
+      RUN set -eu; \
+          for cli in oc kubectl hcp; do \
+            if command -v "$cli" >/dev/null 2>&1; then \
+              echo "refusing to build: cluster CLI '$cli' must not be in this image" >&2; \
+              exit 1; \
+            fi; \
+          done
     - |
       RUN set -eu; \
           mkdir -p /var/lib/awx; \

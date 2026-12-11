@@ -28,6 +28,10 @@ ansible-runner==2.4.3
 # Kubernetes / OpenShift automation.
 kubernetes==37.0.3
 jsonpatch==1.48
+# community.okd's openshift_auth fetches an OAuth token. Already a transitive
+# dependency of kubernetes; pinned directly because the image now depends on the
+# behaviour rather than happening to get it.
+requests-oauthlib==2.0.0
 
 # AWS automation.
 boto3==1.44.22

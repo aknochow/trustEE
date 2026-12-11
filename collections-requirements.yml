@@ -12,6 +12,7 @@
 #   ansible.posix         >= 2.16.0
 #   amazon.aws            >= 2.18.0
 #   community.postgresql  >= 2.9.10
+#   community.okd         >= 2.16.0
 collections:
   - name: kubernetes.core
     version: "6.6.0"
@@ -23,3 +24,7 @@ collections:
     version: "12.2.0"
   - name: community.postgresql
     version: "5.1.4"
+  # openshift_auth lives here: it obtains an OpenShift OAuth token, which is the
+  # oc-free way to authenticate since kubeadmin cannot use HTTP Basic.
+  - name: community.okd
+    version: "6.0.0"

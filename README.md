@@ -19,9 +19,10 @@ The design rules:
 - **It is built to be verified.** Every image is signed keyless, its SBOM is
   attested, and a build fails on a fixable HIGH or CRITICAL finding.
 - **It is deliberately minimal.** Tooling earns its place or is supplied at
-  runtime. `oc`, for instance, is absent: `kubernetes.core` covers cluster work
-  through the Python client, and the prebuilt binary carried dependency CVEs that
-  cannot be fixed here.
+  runtime. No cluster CLI, no cloud CLI: `kubernetes.core` and `community.okd`
+  cover cluster work, and the prebuilt client binaries carried dependency CVEs
+  that cannot be fixed from here. The build refuses to produce an image that
+  contains one.
 
 ## Contents
 
@@ -49,6 +50,26 @@ Ansible can create its temporary directory under `HOME=/var/lib/awx`.
 | Rebuilds | Weekly, from the unchanged definition, so base image fixes surface without a commit |
 
 Details and the reasoning behind each: [`docs/design-decisions.md`](docs/design-decisions.md).
+
+## Compatibility
+
+This image is designed so that automation talks to clusters through modules:
+`kubernetes.core` for objects, patches and waits, and `community.okd`'s
+`openshift_auth` for authentication — which matters because OpenShift's
+`kubeadmin` cannot authenticate with HTTP Basic, only through the OAuth flow.
+
+Two consequences worth knowing before adopting it:
+
+- **Playbooks that shell out to a cluster CLI will fail.** Any task invoking `oc`
+  or `kubectl` exits 127 immediately. Authentication loops are worse: a retrying
+  `oc login` fails after roughly thirty minutes of apparent hanging.
+- **It is therefore not a drop-in replacement** for OpenShift automation that
+  predates the modules. Moving those playbooks to `openshift_auth` plus a
+  rendered kubeconfig is the migration, and it happens outside this repository.
+
+If a workflow genuinely needs an administrative client (`oc adm must-gather`,
+`oc debug node/…`), it belongs in a private build variant rather than here. The
+reasoning is in [`docs/design-decisions.md`](docs/design-decisions.md).
 
 ## Use it
 

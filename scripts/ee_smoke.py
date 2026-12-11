@@ -42,6 +42,7 @@ CONTAINER_CHECK = r"""
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -179,6 +180,14 @@ report(not unexpected, "no unexpected collections", ", ".join(unexpected))
 extra = sorted(dependencies & set(installed))
 if extra:
     print(f"        note  collections pulled in as dependencies: {', '.join(extra)}")
+
+# No cluster CLIs. Cluster work goes through kubernetes.core and community.okd,
+# and openshift_auth handles the OAuth flow that kubeadmin cannot do with HTTP
+# Basic. Asserted here as well as at build time: the build refuses to produce an
+# image with these binaries, and this makes a regression visible in the smoke
+# output rather than only in a build log.
+for cli in ("oc", "kubectl", "hcp"):
+    report(shutil.which(cli) is None, f"{cli} is not installed")
 
 # End to end: run an actual task the way AAP does, with HOME=/var/lib/awx.
 result = sh(["ansible", "localhost", "-m", "ansible.builtin.ping"])
