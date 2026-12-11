@@ -14,7 +14,6 @@ the image, the way AAP would use it:
   * every collection in collections-requirements.yml is installed at exactly
     the pinned version, with nothing installed beyond the collections those
     declare as their own dependencies
-  * oc is present at the pinned version
   * an ad-hoc Ansible task runs end to end under that HOME, which is the
     failure mode this image is meant to remove
 
@@ -181,36 +180,6 @@ extra = sorted(dependencies & set(installed))
 if extra:
     print(f"        note  collections pulled in as dependencies: {', '.join(extra)}")
 
-# oc, and the absence of the kubectl that ships in the same archive (see
-# execution-environment.yml for why it is not installed).
-#
-# The client reports several version-ish values (clientVersion.gitVersion is a
-# build string like 5.0.0-2026...; kustomizeVersion is unrelated), so the
-# release version is read explicitly instead of searching the output for the
-# pinned string, which could match a different field and pass for the wrong
-# reason.
-result = sh(["oc", "version", "--client", "-o", "json"])
-report(result.returncode == 0, "oc is present", first_line(result.stderr))
-if result.returncode == 0:
-    try:
-        payload = json.loads(result.stdout)
-    except ValueError:
-        payload = {}
-    version = payload.get("releaseClientVersion") or payload.get(
-        "clientVersion", {}
-    ).get("gitVersion", "")
-    report(
-        version == EXPECTED["oc_version"],
-        f"oc client is {EXPECTED['oc_version']}",
-        f"got {version or 'unparseable'}",
-    )
-
-# kubectl is deliberately not installed: see execution-environment.yml.
-report(
-    not os.path.exists("/usr/local/bin/kubectl"),
-    "kubectl is not installed",
-)
-
 # End to end: run an actual task the way AAP does, with HOME=/var/lib/awx.
 result = sh(["ansible", "localhost", "-m", "ansible.builtin.ping"])
 report(
@@ -252,9 +221,6 @@ def load_expected() -> dict:
         sys.exit("requirements.in must pin ansible-core and ansible-runner exactly")
 
     definition = (REPO_ROOT / "execution-environment.yml").read_text()
-    oc_version = re.search(r"^\s*- ARG OC_VERSION=(\S+)$", definition, re.MULTILINE)
-    if not oc_version:
-        sys.exit("execution-environment.yml must pin OC_VERSION")
 
     # uid and workdir are declared in the definition; read them rather than
     # duplicating the values here.
@@ -269,7 +235,6 @@ def load_expected() -> dict:
         "ansible_core": core.group(1),
         "ansible_runner": runner.group(1),
         "collections": collections,
-        "oc_version": oc_version.group(1),
     }
 
 
@@ -291,7 +256,7 @@ def main() -> int:
 
     expected = load_expected()
     print(f"smoke-testing {args.image}")
-    print(f"  ansible-core {expected['ansible_core']}, oc {expected['oc_version']}")
+    print(f"  ansible-core {expected['ansible_core']}")
     print(f"  collections: {', '.join(sorted(expected['collections']))}")
 
     command = [

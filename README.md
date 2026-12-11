@@ -6,8 +6,8 @@ and Ansible Automation Platform itself.
 ## What it is
 
 A minimal, non-root container image that Ansible Automation Platform can run
-jobs in. It contains ansible-core, ansible-runner, a small pinned collection
-set, the `oc` CLI, and nothing else.
+jobs in: ansible-core, ansible-runner, a small pinned collection set, and the
+shell tooling Ansible expects. Nothing else.
 
 The design rules:
 
@@ -27,19 +27,21 @@ The design rules:
 | Base image | `registry.access.redhat.com/hi/python:3.12-builder` | `execution-environment.yml` (digest) |
 | ansible-core, ansible-runner, Python libraries | PyPI | `requirements.in` / `requirements.txt` (hash-locked) |
 | Collections | Ansible Galaxy | `collections-requirements.yml` |
-| `oc` | OpenShift mirror | `execution-environment.yml` (version + SHA-256) |
 
 Runtime properties: runs as uid 1000, working directory `/runner`, `/bin/sh`
 present (Ansible requires it), and `/var/lib/awx` owned and writable by the
 runtime user so Ansible can create its temporary directory under
 `HOME=/var/lib/awx`.
 
-## What it does not include
+## What it deliberately excludes
 
-- **No cluster CA.** Trust comes from the cluster being managed (`spec.ca` /
-  `trustedCA`). A baked-in CA would pin the image to one environment.
-- **No `hcp` CLI.** It varies per environment and is supplied at runtime, from
-  a ConfigMap or an image of its own.
+- **No cluster CLI.** `oc` and `kubectl` duplicate what `kubernetes.core` does
+  through the Python client, and the prebuilt binaries carry dependency CVEs
+  that cannot be fixed from here. Automation that needs one supplies it at
+  runtime.
+- **No cluster CA.** Trust comes from the cluster being managed, so the image is
+  not tied to one environment.
+- **No environment-specific values or credentials**, of any kind.
 
 ## Build
 
@@ -64,7 +66,7 @@ The smoke test runs inside the image and asserts the properties above: uid
 1000, `/bin/sh`, `/runner` as the working directory, `/var/lib/awx` writable
 under `HOME=/var/lib/awx`, ansible-core and ansible-runner at their pinned
 versions, every collection in `collections-requirements.yml` at its exact
-pinned version, `oc` present, and an ad-hoc Ansible task running
+pinned version, and an ad-hoc Ansible task running
 end to end. Expected versions are read from the repository files, so the image
 cannot drift from its definition without the test failing.
 
@@ -180,10 +182,6 @@ correctly signed image look unsigned.
 
 3. Rebuild and run the smoke test. The smoke test fails if the image and the
    definition disagree, so the pin and the image cannot drift apart silently.
-
-`oc` is bumped by hand: the version and the per-architecture SHA-256 values are
-build arguments in `execution-environment.yml` and must be updated together,
-which the build enforces by checking the published checksum before installing.
 
 `renovate.json` covers the base image digest, collection versions, Python pins,
 and the scanner versions. Renovate only acts once its app is installed on the
