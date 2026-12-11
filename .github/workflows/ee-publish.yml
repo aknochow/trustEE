@@ -159,13 +159,21 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          ansible-builder build \
-            --container-runtime podman \
-            --squash all \
-            --tag trustee-ee:smoke \
-            --context "$RUNNER_TEMP/ee-context" \
-            --file execution-environment.yml \
-            --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${TAG} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
+          # registry.access.redhat.com intermittently answers anonymous blob
+          # requests with UNAUTHORIZED while pulling the base image. It has hit
+          # both the signature check and the build. Retry once so a registry
+          # flake does not become a human re-run; a real build error fails twice
+          # and is still reported.
+          build() {
+            ansible-builder build \
+              --container-runtime podman \
+              --squash all \
+              --tag trustee-ee:smoke \
+              --context "$RUNNER_TEMP/ee-context" \
+              --file execution-environment.yml \
+              --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${TAG} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
+          }
+          build || { echo "build failed, retrying once in case this is a registry hiccup"; sleep 15; build; }
 
       - name: Smoke test
         run: python3 scripts/ee_smoke.py --image trustee-ee:smoke
