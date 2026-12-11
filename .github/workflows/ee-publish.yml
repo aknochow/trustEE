@@ -333,7 +333,10 @@ jobs:
   # already exist, so a release cannot produce a multi-arch tag unless both
   # architectures published successfully.
   manifest:
-    name: Publish :main manifest
+    # Named for what it does, not for one tag: it publishes :main on a push and
+    # :X.Y.Z on a release, and a job name that says ":main" during a release
+    # makes the run history lie about what was published.
+    name: Publish multi-arch manifest
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
