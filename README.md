@@ -1,24 +1,27 @@
 # trustEE
 
-A hardened execution environment for AAP automation: HyperShift, OpenShift,
-and Ansible Automation Platform itself.
+A hardened execution environment for Ansible Automation Platform, built to be
+audited, signed and scanned rather than trusted on reputation.
 
 ## What it is
 
-A minimal, non-root container image that Ansible Automation Platform can run
-jobs in: ansible-core, ansible-runner, a small pinned collection set, and the
-shell tooling Ansible expects. Nothing else.
+A minimal, non-root container image that AAP runs jobs in: ansible-core,
+ansible-runner, a small pinned collection set, and the shell tooling Ansible
+expects. Nothing else.
 
 The design rules:
 
-- **Everything is pinned.** The base image is referenced by digest, Python
-  dependencies come from a hash-locked lock file, and collections are pinned to
-  exact versions. There are no version ranges in the image.
-- **Nothing is baked in that belongs to an environment.** No cluster CA, no
-  environment-specific values, no credentials.
-- **It is built to be scanned.** Dependencies are installed so that the
-  libraries they link against are visible to image scanners; see
-  `requirements.in` for why `psycopg2` is built from source.
+- **Everything is pinned.** Base image by digest, Python dependencies from a
+  hash-locked lock file, collections at exact versions, workflow actions by
+  commit SHA. There are no version ranges in the shipped image.
+- **It contains nothing environment-specific.** No cluster CA, no credentials, no
+  per-deployment binaries.
+- **It is built to be verified.** Every image is signed keyless, its SBOM is
+  attested, and a build fails on a fixable HIGH or CRITICAL finding.
+- **It is deliberately minimal.** Tooling earns its place or is supplied at
+  runtime. `oc`, for instance, is absent: `kubernetes.core` covers cluster work
+  through the Python client, and the prebuilt binary carried dependency CVEs that
+  cannot be fixed here.
 
 ## Contents
 
@@ -28,164 +31,64 @@ The design rules:
 | ansible-core, ansible-runner, Python libraries | PyPI | `requirements.in` / `requirements.txt` (hash-locked) |
 | Collections | Ansible Galaxy | `collections-requirements.yml` |
 
-Runtime properties: runs as uid 1000, working directory `/runner`, `/bin/sh`
-present (Ansible requires it), and `/var/lib/awx` owned and writable by the
-runtime user so Ansible can create its temporary directory under
-`HOME=/var/lib/awx`.
+Runtime properties: uid 1000, working directory `/runner`, `/bin/sh` present
+(Ansible requires it), `/var/lib/awx` owned and writable by the runtime user so
+Ansible can create its temporary directory under `HOME=/var/lib/awx`.
 
-## What it deliberately excludes
+## Security posture
 
-- **No cluster CLI.** `oc` and `kubectl` duplicate what `kubernetes.core` does
-  through the Python client, and the prebuilt binaries carry dependency CVEs
-  that cannot be fixed from here. Automation that needs one supplies it at
-  runtime.
-- **No cluster CA.** Trust comes from the cluster being managed, so the image is
-  not tied to one environment.
-- **No environment-specific values or credentials**, of any kind.
+| Control | What it enforces |
+| --- | --- |
+| Base provenance | Red Hat's signature on the digest-pinned base is verified before anything is built on it |
+| Vulnerability gate | Trivy fails the build on fixable HIGH or CRITICAL findings |
+| Exceptions | Only via `.trivyignore.yaml`, each with a reason, a narrow scope and an expiry |
+| SBOM | syft produces SPDX, uploaded per build and attested to the image |
+| Signing | cosign keyless, bound to this repository and workflow, verified in the same run |
+| Repository scan | Fails on credentials, internal hostnames, home paths and private IPs |
+| Lock consistency | Fails when `requirements.txt` disagrees with `requirements.in` |
+| Rebuilds | Weekly, from the unchanged definition, so base image fixes surface without a commit |
 
-## Build
+Details and the reasoning behind each: [`docs/design-decisions.md`](docs/design-decisions.md).
 
-Requires `ansible-builder` 3.x and `podman`:
+## Use it
+
+```bash
+podman pull ghcr.io/aknochow/trustee-ee:latest
+```
+
+| Tag | What it is |
+| --- | --- |
+| `:latest` | The highest non-prerelease release |
+| `:X.Y.Z` | A specific release |
+| `:main` | The current main branch, rebuilt on every change to the definition |
+| `:<tag>-amd64`, `:<tag>-arm64` | The per-architecture images the index points at |
+
+Each tag is a multi-arch index for `linux/amd64` and `linux/arm64`. The package is
+private, so pulling requires credentials.
+
+**Verify before you run it.** [`docs/verify.md`](docs/verify.md) has the cosign
+and SBOM commands; use cosign v2, since v3 reports `no matching signatures` for
+these images even when they are correctly signed.
+
+## Build it
 
 ```bash
 ansible-builder build --container-runtime podman --squash all \
   --tag trustee-ee:smoke --context ./_context --file execution-environment.yml
-```
 
-`--squash all` is required. The base image is about 32 filesystem layers and
-Podman with `metacopy=on` cannot mount that stack plus the layers this build
-adds.
-
-## Smoke test
-
-```bash
 python3 scripts/ee_smoke.py --image trustee-ee:smoke
 ```
 
-The smoke test runs inside the image and asserts the properties above: uid
-1000, `/bin/sh`, `/runner` as the working directory, `/var/lib/awx` writable
-under `HOME=/var/lib/awx`, ansible-core and ansible-runner at their pinned
-versions, every collection in `collections-requirements.yml` at its exact
-pinned version, and an ad-hoc Ansible task running
-end to end. Expected versions are read from the repository files, so the image
-cannot drift from its definition without the test failing.
+[`docs/build.md`](docs/build.md) covers what `ansible-builder` generates and why
+there is no Containerfile to edit. [`docs/troubleshooting.md`](docs/troubleshooting.md)
+covers the failures people actually hit.
 
-CI builds the image and runs this test on every pull request that touches the
-definition, the lock files, or the test itself.
+## Contribute
 
-## Security gates
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the commit style, the review gates, and
+the checklist for changing a dependency pin. Security issues go through
+[`SECURITY.md`](SECURITY.md), not a public issue.
 
-Every build has to clear these before anything is published:
+## Licence
 
-| Gate | What it enforces |
-| --- | --- |
-| Base signature | `scripts/ee_verify_base.sh` checks Red Hat's signature on the digest-pinned base against a vendored key before the image is built |
-| Smoke test | The image's advertised properties, asserted inside the image |
-| Vulnerability gate | Trivy, failing on fixable HIGH or CRITICAL findings |
-| Repository scan | `scripts/ee_repo_scan.py` fails on credential-shaped strings, internal-only hostnames, home directory paths, and private IPs |
-| Lock consistency | `scripts/ee_lock_check.py` fails if `requirements.txt` disagrees with `requirements.in`, or if a direct pin is not exact |
-| SBOM | syft produces an SPDX document, uploaded per build and attested to the image |
-| Build provenance | `actions/attest-build-provenance` attests how the published image was built, stored with GitHub and pushed to the registry. Runs once the repository is public: GitHub does not persist attestations for user-owned private repositories |
-
-Exceptions to the vulnerability gate live in `.trivyignore.yaml`. Each one
-needs a reason, a narrow scope, and an `expired_at` date, so an exception stops
-applying on its own instead of quietly becoming permanent.
-
-A weekly scheduled build re-runs the image gates against the unchanged
-definition, so base image fixes surface even when nothing in the repository
-changed.
-
-The repository scan runs on every pull request and every push to `main`, with
-no path filter, because a credential can land in any file. The image gates run
-when something that affects the image changes.
-
-## Publishing
-
-`main` publishes to `ghcr.io/aknochow/trustee-ee`:
-
-| Tag | What it is |
-| --- | --- |
-| `:main` | Multi-arch index for `linux/amd64` and `linux/arm64`, assembled from the two per-arch digests |
-| `:<version>` | The same shape for a release, e.g. `:0.2.0` |
-| `:latest` | Follows the newest release, never a `main` build and never a pre-release |
-| `:<tag>-amd64`, `:<tag>-arm64` | The per-architecture images the index points at, kept because they are useful when debugging one architecture |
-
-The index is created only after both architectures have published, so a
-multi-arch tag cannot exist with one architecture missing. Every image is signed
-keyless with the workflow's GitHub Actions identity, has its SBOM attested, and
-is smoke-tested *after* being pushed — the published artifact is what gets
-tested, not just the local build. Signatures are verified again in the same run,
-and the index is verified to contain both architectures.
-
-## Releases
-
-Tag `vX.Y.Z` and publish a GitHub Release; the tag is what backs the version.
-The tag must be `vX.Y.Z` or `vX.Y.Z-<prerelease>` — the workflow rejects anything
-else, which also makes `vmain` and `vlatest` unusable, since either would
-otherwise overwrite a production tag. A release does what a `main` push does — build, gate, smoke-test the published
-image, sign, attest, assemble and verify the index — and additionally:
-
-- publishes `:X.Y.Z`, and moves `:latest` to that digest only when the release is
-  a pre-release-free *and* the highest version — a backport published after a
-  newer release does not move `:latest` backwards;
-- generates a changelog from conventional commits with `git-cliff` and appends it
-  to the release body. It is not committed to the repository, so a release never
-  rewrites `main` outside a pull request;
-- binds the signature to the release ref, so a consumer can verify against the
-  tag rather than against a moving branch.
-
-A release signature is verified with the tag as the identity:
-
-```bash
-cosign verify \
-  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.2.0" \
-  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/aknochow/trustee-ee:0.2.0
-```
-
-See [`docs/rollback.md`](docs/rollback.md) for what to record and how to roll
-back to a previous digest.
-
-Verify a published image before trusting it:
-
-```bash
-cosign verify \
-  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/heads/main" \
-  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/aknochow/trustee-ee@sha256:<digest>
-```
-
-Verify the build provenance as well, which binds the digest to the workflow,
-repository and commit that produced it. This is available once the repository is
-public; GitHub refuses to persist attestations for user-owned private
-repositories, so a private build is signed and SBOM-attested but not
-provenance-attested:
-
-```bash
-gh attestation verify oci://ghcr.io/aknochow/trustee-ee@sha256:<digest> \
-  --repo aknochow/trustEE
-```
-
-Use cosign v2. cosign v3 does not read the signature location Red Hat and GHCR
-use for these images and reports `no matching signatures`, which makes a
-correctly signed image look unsigned.
-
-## Updating a pin
-
-1. Change the version in `requirements.in` or `collections-requirements.yml`.
-2. Regenerate the lock if Python dependencies changed:
-
-   ```bash
-   uv pip compile --universal --generate-hashes --python-version 3.12 \
-     --no-binary psycopg2 --emit-build-options requirements.in -o requirements.txt
-   ```
-
-3. Rebuild and run the smoke test. The smoke test fails if the image and the
-   definition disagree, so the pin and the image cannot drift apart silently.
-
-`renovate.json` covers the base image digest, collection versions, Python pins,
-and the scanner versions. Renovate only acts once its app is installed on the
-repository; until then those pins are bumped by hand. A Renovate PR that bumps
-`requirements.in` without regenerating `requirements.txt` fails CI: the image
-installs the lock, not the input file, so the two are checked against each
-other on every pull request.
+Apache-2.0. See [`LICENSE`](LICENSE).

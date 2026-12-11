@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in the image or the build pipeline is wrong
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report vulnerabilities here. See SECURITY.md for the private route.
+  - type: input
+    id: image
+    attributes:
+      label: Image reference
+      description: Tag or digest, and architecture if it is architecture-specific.
+      placeholder: ghcr.io/aknochow/trustee-ee@sha256:…
+    validations:
+      required: true
+  - type: input
+    id: ansible-core
+    attributes:
+      label: ansible-core version
+      description: From the job output or `ansible --version` inside the image.
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the error and, if relevant, the task that failed.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Smallest reproduction
+      description: A task, playbook snippet or command. The shorter the better.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and pull requests.
+          required: true
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true
