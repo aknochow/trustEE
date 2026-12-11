@@ -99,11 +99,23 @@ when something that affects the image changes.
 
 ## Publishing
 
-`main` publishes to `ghcr.io/aknochow/trustee-ee` as one tag per architecture,
-`:main-amd64` and `:main-arm64`. Each is signed keyless with the workflow's
-GitHub Actions identity, has its SBOM attested, and is verified again in the
-same run. Multi-arch manifests and semver tags are release concerns, not build
-concerns.
+`main` publishes to `ghcr.io/aknochow/trustee-ee`:
+
+| Tag | What it is |
+| --- | --- |
+| `:main` | Multi-arch index for `linux/amd64` and `linux/arm64`, assembled from the two per-arch digests |
+| `:main-amd64`, `:main-arm64` | The per-architecture images the index points at, kept because they are useful when debugging one architecture |
+
+The index is created only after both architectures have published, so a
+multi-arch tag cannot exist with one architecture missing. Every image is signed
+keyless with the workflow's GitHub Actions identity, has its SBOM attested, and
+is smoke-tested *after* being pushed — the published artifact is what gets
+tested, not just the local build. Signatures are verified again in the same run,
+and the index is verified to contain both architectures.
+
+Semver tags and `:latest` belong to the release process. See
+[`docs/rollback.md`](docs/rollback.md) for what to record and how to roll back
+to a previous digest.
 
 Verify a published image before trusting it:
 

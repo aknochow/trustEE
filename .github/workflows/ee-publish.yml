@@ -187,6 +187,39 @@ jobs:
           podman push --digestfile "$RUNNER_TEMP/digest" "$ref"
           printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
 
+      # The local build passing is not the claim that matters; the card asks for
+      # the PUBLISHED image to be smoke-tested per architecture. Pull the digest
+      # that was just pushed and test that, before signing it.
+      - name: Smoke test the published image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          podman pull "${IMAGE}@${DIGEST}"
+          python3 scripts/ee_smoke.py --image "${IMAGE}@${DIGEST}"
+
+      - name: Record the digest for the manifest job
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          printf '{"arch":"%s","digest":"%s"}\n' "$ARCH" "$DIGEST" > "digest-${ARCH}.json"
+
+      # Matrix job outputs are not usable here: `needs` sees only the last
+      # finisher, and the alternative — handing the image itself over — is
+      # hundreds of megabytes against a 500 MB artifact quota. A two-field JSON
+      # per architecture is enough for the manifest job to assemble the index.
+      - name: Upload the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digest-${{ matrix.arch }}.json
+          if-no-files-found: error
+          # Re-running a failed leg must not fail here on its own previous
+          # artifact, which is what happens without this.
+          overwrite: true
+
       - name: Sign architecture image
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
@@ -251,4 +284,103 @@ jobs:
             echo "\`${IMAGE}@${DIGEST}\`"
             echo
             echo "Signed and verified with cosign; SBOM attested; build provenance attested when the repository is public."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The index is what consumers pull. It is assembled from the two digests that
+  # already exist, so a release cannot produce a multi-arch tag unless both
+  # architectures published successfully.
+  manifest:
+    name: Publish :main manifest
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Download the per-architecture digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Log in to GHCR
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | podman login --username "$GHCR_USER" --password-stdin ghcr.io
+          printf '%s' "$GHCR_TOKEN" | cosign login ghcr.io --username "$GHCR_USER" --password-stdin
+
+      - name: Create and push the manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          podman manifest rm "${IMAGE}:main" >/dev/null 2>&1 || true
+          podman manifest create "${IMAGE}:main"
+          # The architecture list comes from the digests that were published, not
+          # from a hardcoded pair, so adding an architecture later does not
+          # silently drop it from the index. The expected set is asserted
+          # separately below.
+          arches=$(jq -r '.arch' digest-*.json | sort)
+          echo "published architectures: $(echo "$arches" | tr '\n' ' ')"
+          for arch in $arches; do
+            digest=$(jq -r --arg a "$arch" 'select(.arch == $a) | .digest' digest-*.json)
+            if [ -z "$digest" ] || [ "$digest" = "null" ]; then
+              echo "no published digest recorded for $arch" >&2
+              exit 1
+            fi
+            echo "adding $arch -> $digest"
+            podman manifest add "${IMAGE}:main" "docker://${IMAGE}@${digest}"
+          done
+          podman manifest push --all \
+            --digestfile "$RUNNER_TEMP/manifest-digest" \
+            "${IMAGE}:main" "docker://${IMAGE}:main"
+          printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/manifest-digest")" >> "$GITHUB_OUTPUT"
+
+      # Creating an index is not the same as creating a useful one, and
+      # `podman manifest inspect <name:tag>` reads the LOCAL manifest list just
+      # built — so verifying by tag would check our intent rather than the
+      # registry. A digest is not in local storage, so this forces a remote read
+      # of exactly what was pushed.
+      - name: Verify the manifest contains both architectures
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: python3 scripts/ee_manifest_arches.py --image "${IMAGE}@${DIGEST}"
+
+      - name: Sign the manifest
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}" >/dev/null
+
+      - name: Verify the manifest signature
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: |
+          cosign verify \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${IMAGE}@${DIGEST}" >/dev/null
+
+      - name: Record the manifest digest
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: |
+          {
+            echo "### Published \`${IMAGE}:main\`"
+            echo
+            echo "\`${IMAGE}@${DIGEST}\`"
+            echo
+            echo "Index verified to contain amd64 and arm64; signed and verified."
           } >> "$GITHUB_STEP_SUMMARY"

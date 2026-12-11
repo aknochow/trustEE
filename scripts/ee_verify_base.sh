@@ -42,9 +42,39 @@ fi
 image="${base%%:*}"
 digest="${base##*@}"
 
-cosign verify \
-  --key "${root}/execution-environment-redhat-key.pem" \
-  --insecure-ignore-tlog \
-  "${image}@${digest}" > /dev/null
+# Red Hat's registry occasionally answers a signature lookup with UNAUTHORIZED
+# for anonymous pulls, which looks exactly like an unsigned image. It is not:
+# the same digest verifies moments later, sometimes in a sibling job of the same
+# run. A gate that goes red on a registry hiccup teaches people to ignore it, so
+# retry a bounded number of times and report the real error if it persists.
+attempt=1
+max_attempts=3
+err="$(mktemp)"
+trap 'rm -f "${err}"' EXIT
+while :; do
+  if cosign verify \
+      --key "${root}/execution-environment-redhat-key.pem" \
+      --insecure-ignore-tlog \
+      "${image}@${digest}" > /dev/null 2>"${err}"; then
+    break
+  fi
+  # Only transport and auth failures are retried. A verification failure is a
+  # real answer — wrong key, or an unsigned image — and retrying it just delays
+  # the report.
+  if ! grep -qiE 'unauthorized|denied|timeout|connection reset|i/o|50[234]' "${err}"; then
+    echo "signature verification failed for ${base}:" >&2
+    sed 's/^/  /' "${err}" >&2
+    exit 1
+  fi
+  if [ "${attempt}" -ge "${max_attempts}" ]; then
+    echo "could not reach the registry to verify ${base} after ${max_attempts} attempts:" >&2
+    sed 's/^/  /' "${err}" >&2
+    exit 1
+  fi
+  echo "verification attempt ${attempt} failed, retrying:" >&2
+  sed 's/^/  /' "${err}" >&2
+  attempt=$((attempt + 1))
+  sleep 5
+done
 
 echo "verified Red Hat signature on ${base}"
