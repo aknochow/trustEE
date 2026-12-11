@@ -50,6 +50,7 @@ digest="${base##*@}"
 attempt=1
 max_attempts=3
 err="$(mktemp)"
+trap 'rm -f "${err}"' EXIT
 while :; do
   if cosign verify \
       --key "${root}/execution-environment-redhat-key.pem" \
