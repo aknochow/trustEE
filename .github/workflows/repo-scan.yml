@@ -18,6 +18,9 @@ on:
     branches:
       - main
   workflow_dispatch:
+  # Called by ee-publish.yml so that a publish waits for the scan. The scan's
+  # own triggers above unchanged: pull requests are still checked directly.
+  workflow_call:
 
 permissions: {}
 

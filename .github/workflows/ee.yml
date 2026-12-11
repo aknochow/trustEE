@@ -158,3 +158,5 @@ jobs:
           name: sbom-${{ matrix.arch }}
           path: sbom.spdx.json
           if-no-files-found: error
+          # Re-running a failed job must not die on its own previous SBOM.
+          overwrite: true

@@ -58,7 +58,22 @@ env:
   SYFT_VERSION: v1.57.2
 
 jobs:
+  # The scan gates publishing. On a push to main, repo-scan.yml and this
+  # workflow would otherwise run concurrently as independent workflows: a
+  # merged change whose lock is stale, or that smuggles a credential-shaped
+  # string past review, would still build, sign and publish while the scan
+  # fails alongside it, too late.
+  scan:
+    uses: ./.github/workflows/repo-scan.yml
+    # A reusable-workflow call inherits the caller's permissions and cannot
+    # elevate past them; with only the top-level permissions: {} this would
+    # clamp the called workflow's contents: read to nothing and its checkouts
+    # would have no token. Every job in this file declares its own permissions.
+    permissions:
+      contents: read
+
   publish:
+    needs: scan
     name: "Publish EE (${{ matrix.arch }})"
     # workflow_dispatch can be started against any branch that contains this
     # file, and its on: block cannot restrict the ref. Without this guard a
@@ -209,6 +224,10 @@ jobs:
           name: sbom-${{ matrix.arch }}
           path: sbom.spdx.json
           if-no-files-found: error
+          # Re-running a failed publish must not die on its own previous SBOM:
+          # a release whose publish failed after this step could otherwise
+          # never be re-run to completion.
+          overwrite: true
 
       - name: Log in to GHCR
         env:
@@ -401,6 +420,9 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           EVENT: ${{ github.event_name }}
           PRERELEASE: ${{ github.event.release.prerelease }}
+          # `gh release list` (see the :latest promotion test below) needs a
+          # token; contents: read above is sufficient for listing releases.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="${TAG}"
@@ -431,13 +453,35 @@ jobs:
           # :latest follows the NEWEST release, not the most recently published
           # one. Without this, a backport such as v0.1.1 published after v0.2.0
           # would move :latest backwards.
+          # "Highest tag" here means "highest release": the candidate set is
+          # the repository's actual releases, not every git tag. A tag pushed
+          # without a release — v9999.0.0 say — must not be able to freeze
+          # :latest permanently by sorting above every real release, and a
+          # release-shaped filter alone would not stop it.
           if [ "${EVENT}" = "release" ] && [ "${PRERELEASE}" != "true" ]; then
-            highest="$(git tag --sort=-v:refname | head -1)"
+            # README.md defines :latest as the highest non-prerelease release,
+            # so pre-releases are excluded here: without that a v1.0.0-rc1
+            # would block every later stable release from promoting.
+            if ! released="$(gh release list --limit 200 --json tagName,isPrerelease \
+              --jq '.[] | select(.isPrerelease | not) | .tagName')"; then
+              echo "could not list releases; refusing to guess the highest release" >&2
+              exit 1
+            fi
+            # The tag list is captured first so a git failure is reported, not
+            # swallowed by || true into a silent :latest freeze.
+            if ! all_tags="$(git tag --sort=-v:refname)"; then
+              echo "could not list tags; refusing to guess the highest release" >&2
+              exit 1
+            fi
+            highest="$(printf '%s\n' "${all_tags}" \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
+              | grep -Fxf <(printf '%s\n' "${released}") \
+              | head -1 || true)"
             if [ "${highest}" = "v${tag}" ]; then
               echo "promoting ${tag} to :latest (highest release)"
               podman manifest push --all "${IMAGE}:${tag}" "docker://${IMAGE}:latest"
             else
-              echo "${tag} is not the highest release (${highest}); leaving :latest alone"
+              echo "${tag} is not the highest release (${highest:-none found}); leaving :latest alone"
             fi
           fi
 

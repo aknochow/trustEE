@@ -36,10 +36,20 @@ resolves to the per-arch digests that were signed and smoke-tested.
 
    ```bash
    cosign verify \
-     --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/heads/main" \
+     --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.0" \
      --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-     ghcr.io/aknochow/trustee-ee@sha256:<digest>
+     ghcr.io/aknochow/trustee-ee@sha256:<previous-manifest-digest>
    ```
+
+   A release digest was signed under the tag that produced it — `@refs/tags/vX.Y.Z`
+   with the release's own tag — never under `@refs/heads/main`; the workflow
+   builds the identity from `github.ref`, which is the tag during a release.
+   Use the tag of the release you are rolling back to.
+
+   The `@refs/heads/main` identity applies to `:main` digests only, i.e. a
+   digest recorded from a main-branch publish rather than a release.
+   docs/verify.md shows both identities and is the reference for the
+   general case.
 
    Use cosign v2; v3 reports `no matching signatures` for these images, which
    makes a correctly signed image look unsigned.
