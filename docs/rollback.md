@@ -49,13 +49,19 @@ resolves to the per-arch digests that were signed and smoke-tested.
 
 ## Tested
 
-The procedure was exercised against the `:main` manifest on 2026-12-11:
+The procedure was exercised on the first release, `v0.1.0`, published
+2026-12-11. This is the first entry in the rollback record, and the shape every
+future release follows:
 
 ```text
-ghcr.io/aknochow/trustee-ee:main      (multi-arch index)
-  amd64  sha256:781b690125a2b6575a04a5daefa102ad79311ab9450762ccbeb48be706b51315
-  arm64  sha256:612ec49a0aed809a6e683635895e84f7e3a603d94448261ad7773c97276cc996
+ghcr.io/aknochow/trustee-ee:0.1.0     (multi-arch index)  sha256:d04327c88222de0220dff2422ca258ba4a449265f5d4cafc0a0f80537176bcc8
+  amd64  sha256:1e75a22dee084913a97b897bbc9552004cfb6d9ae43b913b050e2bbd7d779a08
+  arm64  sha256:e5106625c8fbe3b3a0793ab74e5124fd4e5961dbab6c3957c8fd6f5d196f9fa9
+:latest                                same digest as :0.1.0
 ```
+
+Before `v0.1.0` there is nothing to roll back to, which is worth stating plainly
+rather than implying an older release exists.
 
 Verifying a specific digest with cosign, and confirming the index contains both
 architectures with `scripts/ee_manifest_arches.py`, are both exercised by the
