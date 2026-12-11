@@ -38,6 +38,10 @@ on:
       - .github/ee-builder-requirements.txt
       - .github/workflows/ee.yml
       - .github/workflows/ee-publish.yml
+  release:
+    # A GitHub Release is the release trigger: notes exist before the image
+    # becomes pullable, and a stray tag push cannot publish.
+    types: [published]
   workflow_dispatch:
 
 permissions: {}
@@ -59,8 +63,8 @@ jobs:
     # workflow_dispatch can be started against any branch that contains this
     # file, and its on: block cannot restrict the ref. Without this guard a
     # collaborator could publish and sign an unmerged branch under the
-    # production :main-<arch> tags.
-    if: github.ref == 'refs/heads/main'
+    # production tags. Releases arrive as refs/tags/vX.Y.Z.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
@@ -88,6 +92,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Determine the image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+          else
+            tag=main
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
       - name: Install ansible-builder
         run: |
@@ -131,7 +146,7 @@ jobs:
             --tag trustee-ee:smoke \
             --context "$RUNNER_TEMP/ee-context" \
             --file execution-environment.yml \
-            --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${{ github.ref_name }} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
+            --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${{ steps.tag.outputs.tag }} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
 
       - name: Smoke test
         run: python3 scripts/ee_smoke.py --image trustee-ee:smoke
@@ -182,7 +197,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          ref="${IMAGE}:main-${ARCH}"
+          ref="${IMAGE}:${{ steps.tag.outputs.tag }}-${ARCH}"
           podman tag trustee-ee:smoke "$ref"
           podman push --digestfile "$RUNNER_TEMP/digest" "$ref"
           printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
@@ -304,6 +319,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Determine the image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+          else
+            tag=main
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
         with:
@@ -327,8 +353,9 @@ jobs:
         id: manifest
         run: |
           set -euo pipefail
-          podman manifest rm "${IMAGE}:main" >/dev/null 2>&1 || true
-          podman manifest create "${IMAGE}:main"
+          tag="${{ steps.tag.outputs.tag }}"
+          podman manifest rm "${IMAGE}:${tag}" >/dev/null 2>&1 || true
+          podman manifest create "${IMAGE}:${tag}"
           # The architecture list comes from the digests that were published, not
           # from a hardcoded pair, so adding an architecture later does not
           # silently drop it from the index. The expected set is asserted
@@ -342,11 +369,20 @@ jobs:
               exit 1
             fi
             echo "adding $arch -> $digest"
-            podman manifest add "${IMAGE}:main" "docker://${IMAGE}@${digest}"
+            podman manifest add "${IMAGE}:${tag}" "docker://${IMAGE}@${digest}"
           done
           podman manifest push --all \
             --digestfile "$RUNNER_TEMP/manifest-digest" \
-            "${IMAGE}:main" "docker://${IMAGE}:main"
+            "${IMAGE}:${tag}" "docker://${IMAGE}:${tag}"
+
+          # :latest follows releases, not every main build, and never a
+          # pre-release. It points at the same digest, so the signature applied
+          # below covers it too.
+          if [ "${GITHUB_EVENT_NAME}" = "release" ] && [ "${{ github.event.release.prerelease }}" != "true" ]; then
+            echo "promoting ${tag} to :latest"
+            podman manifest push --all "${IMAGE}:${tag}" "docker://${IMAGE}:latest"
+          fi
+
           printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/manifest-digest")" >> "$GITHUB_OUTPUT"
 
       # Creating an index is not the same as creating a useful one, and
@@ -376,11 +412,87 @@ jobs:
       - name: Record the manifest digest
         env:
           DIGEST: ${{ steps.manifest.outputs.digest }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           {
-            echo "### Published \`${IMAGE}:main\`"
+            echo "### Published \`${IMAGE}:${TAG}\`"
             echo
             echo "\`${IMAGE}@${DIGEST}\`"
             echo
             echo "Index verified to contain amd64 and arm64; signed and verified."
+            if [ "${GITHUB_EVENT_NAME}" = "release" ] && [ "${{ github.event.release.prerelease }}" != "true" ]; then
+              echo
+              echo "\`:latest\` moved to this digest."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The changelog is written into the release body rather than committed, so a
+  # release never rewrites main outside a pull request. Separate job, separate
+  # permission: generating notes needs contents: write and nothing else here
+  # needs it.
+  release-notes:
+    name: Generate changelog
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          # Tags and history are needed to find the previous release.
+          fetch-depth: 0
+
+      - name: Install git-cliff
+        run: |
+          set -euo pipefail
+          version=v2.14.2
+          sum=fa21e2fc70046fcfd0e43e5e4613873ab799aff3d9dc8559c00d31b270e417d0
+          curl -fsSL -o git-cliff.tar.gz \
+            "https://github.com/orhun/git-cliff/releases/download/${version}/git-cliff-${version#v}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${sum}  git-cliff.tar.gz" | sha256sum -c -
+          tar -xzf git-cliff.tar.gz
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 "$(find . -name git-cliff -type f | head -1)" "$HOME/.local/bin/git-cliff"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # The release tag already exists, so "unreleased" is empty. Use an
+          # explicit range from the newest reachable tag that is not this one,
+          # which also does the right thing when patching an older line.
+          previous="$(git tag --merged "${TAG}" --sort=-v:refname | grep -vx "${TAG}" | head -1 || true)"
+          if [ -n "${previous}" ]; then
+            echo "changelog range: ${previous}..${TAG}"
+            git-cliff --config cliff.toml --tag "${TAG}" --strip header \
+              "${previous}..${TAG}" -o notes.md
+          else
+            echo "no previous tag; changelog covers the whole history"
+            git-cliff --config cliff.toml --tag "${TAG}" --strip header -o notes.md
+          fi
+          head -20 notes.md
+
+      - name: Append the changelog to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          existing="$(gh release view "${TAG}" --json body --jq '.body')"
+          if printf '%s' "${existing}" | grep -qF "## ${TAG} - "; then
+            echo "changelog already present for ${TAG}, not appending again"
+            exit 0
+          fi
+          {
+            printf '%s\n\n' "${existing}"
+            echo "---"
+            echo
+            cat notes.md
+          } > combined.md
+          gh release edit "${TAG}" --notes-file combined.md
+          echo "changelog appended to ${TAG}"

@@ -104,7 +104,9 @@ when something that affects the image changes.
 | Tag | What it is |
 | --- | --- |
 | `:main` | Multi-arch index for `linux/amd64` and `linux/arm64`, assembled from the two per-arch digests |
-| `:main-amd64`, `:main-arm64` | The per-architecture images the index points at, kept because they are useful when debugging one architecture |
+| `:<version>` | The same shape for a release, e.g. `:0.2.0` |
+| `:latest` | Follows the newest release, never a `main` build and never a pre-release |
+| `:<tag>-amd64`, `:<tag>-arm64` | The per-architecture images the index points at, kept because they are useful when debugging one architecture |
 
 The index is created only after both architectures have published, so a
 multi-arch tag cannot exist with one architecture missing. Every image is signed
@@ -113,9 +115,31 @@ is smoke-tested *after* being pushed — the published artifact is what gets
 tested, not just the local build. Signatures are verified again in the same run,
 and the index is verified to contain both architectures.
 
-Semver tags and `:latest` belong to the release process. See
-[`docs/rollback.md`](docs/rollback.md) for what to record and how to roll back
-to a previous digest.
+## Releases
+
+Tag `vX.Y.Z` and publish a GitHub Release; the tag is what backs the version. A
+release does what a `main` push does — build, gate, smoke-test the published
+image, sign, attest, assemble and verify the index — and additionally:
+
+- publishes `:X.Y.Z`, and moves `:latest` to that digest unless the release is a
+  pre-release;
+- generates a changelog from conventional commits with `git-cliff` and appends it
+  to the release body. It is not committed to the repository, so a release never
+  rewrites `main` outside a pull request;
+- binds the signature to the release ref, so a consumer can verify against the
+  tag rather than against a moving branch.
+
+A release signature is verified with the tag as the identity:
+
+```bash
+cosign verify \
+  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.2.0" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  ghcr.io/aknochow/trustee-ee:0.2.0
+```
+
+See [`docs/rollback.md`](docs/rollback.md) for what to record and how to roll
+back to a previous digest.
 
 Verify a published image before trusting it:
 
