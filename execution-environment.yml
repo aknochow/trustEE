@@ -4,8 +4,8 @@
 # What this image is:
 #   A minimal, non-root, digest-pinned execution environment for running
 #   HyperShift, OpenShift, and AAP automation. It contains ansible-core,
-#   ansible-runner, a small pinned collection set, the oc CLI, and nothing
-#   else. Python dependencies are installed from a hash-locked lock file and
+#   ansible-runner, a small pinned collection set, and nothing else. Cluster
+#   tooling is deliberately absent; see the note in additional_build_steps. Python dependencies are installed from a hash-locked lock file and
 #   collections are pinned to exact versions; the build fails rather than
 #   resolve a range.
 #
@@ -138,30 +138,9 @@ additional_build_steps:
           if ! getent passwd 1000 >/dev/null; then \
             echo 'trustee:x:1000:0:trustEE runtime user:/var/lib/awx:/bin/bash' >> /etc/passwd; \
           fi
-    # oc from the public OpenShift mirror, checked against the SHA-256 the
-    # mirror publishes for this exact release. Pinned to a release, not to the
-    # moving `stable` alias, and selected per architecture so the same
-    # definition works for amd64 and arm64.
-    #
-    # Only oc is installed, not the kubectl that ships in the same archive.
-    # oc covers the kubectl use cases for OpenShift automation, and the
-    # bundled kubectl in this release carries a dozen fixable HIGH findings
-    # from its Go dependencies that cannot be updated independently of the
-    # archive. Shipping less and clearing the vulnerability gate beats
-    # shipping a convenience binary with known, unfixable-in-place findings.
-    - ARG OC_VERSION=5.0.4
-    - ARG OC_SHA256_AMD64=97d407fa1b33525ad80eff29e366374e19536f26c6f5e1e66dc52d32929dbf4c
-    - ARG OC_SHA256_ARM64=418472ec89b76f6dbad4c688d525ef4344f273c4ae939bc086d3a1dd37d2f93d
-    - |
-      RUN set -eu; \
-          case "$(uname -m)" in \
-            x86_64)  oc_arch=amd64; oc_sum="${OC_SHA256_AMD64}" ;; \
-            aarch64) oc_arch=arm64; oc_sum="${OC_SHA256_ARM64}" ;; \
-            *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;; \
-          esac; \
-          curl -fsSL -o /tmp/oc.tar.gz \
-            "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/openshift-client-linux-${oc_arch}-rhel9-${OC_VERSION}.tar.gz"; \
-          echo "${oc_sum}  /tmp/oc.tar.gz" | sha256sum -c -; \
-          tar -xzf /tmp/oc.tar.gz -C /usr/local/bin oc; \
-          chmod 0755 /usr/local/bin/oc; \
-          rm -f /tmp/oc.tar.gz
+    # No cluster CLI is installed, by decision rather than omission. oc and
+    # kubectl duplicate what kubernetes.core does through the Python client, and
+    # the prebuilt Go binaries carry dependency CVEs that cannot be fixed from
+    # here — the OpenShift client alone accounted for twelve dated exceptions.
+    # Automation that needs a cluster binary can add it at runtime, or as a
+    # build variant, without imposing it on everything else.
