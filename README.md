@@ -117,12 +117,15 @@ and the index is verified to contain both architectures.
 
 ## Releases
 
-Tag `vX.Y.Z` and publish a GitHub Release; the tag is what backs the version. A
-release does what a `main` push does — build, gate, smoke-test the published
+Tag `vX.Y.Z` and publish a GitHub Release; the tag is what backs the version.
+The tag must be `vX.Y.Z` or `vX.Y.Z-<prerelease>` — the workflow rejects anything
+else, which also makes `vmain` and `vlatest` unusable, since either would
+otherwise overwrite a production tag. A release does what a `main` push does — build, gate, smoke-test the published
 image, sign, attest, assemble and verify the index — and additionally:
 
-- publishes `:X.Y.Z`, and moves `:latest` to that digest unless the release is a
-  pre-release;
+- publishes `:X.Y.Z`, and moves `:latest` to that digest only when the release is
+  a pre-release-free *and* the highest version — a backport published after a
+  newer release does not move `:latest` backwards;
 - generates a changelog from conventional commits with `git-cliff` and appends it
   to the release body. It is not committed to the repository, so a release never
   rewrites `main` outside a pull request;

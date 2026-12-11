@@ -64,7 +64,12 @@ jobs:
     # file, and its on: block cannot restrict the ref. Without this guard a
     # collaborator could publish and sign an unmerged branch under the
     # production tags. Releases arrive as refs/tags/vX.Y.Z.
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # A release event is the only way a tag ref may publish. Accepting any
+    # refs/tags/v* ref regardless of event would let a workflow_dispatch from a
+    # tag publish that commit under the production tags.
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
@@ -95,10 +100,22 @@ jobs:
 
       - name: Determine the image tag
         id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
-            tag="${GITHUB_REF_NAME#v}"
+          if [ "${EVENT}" = "release" ]; then
+            tag="${REF_NAME#v}"
+            # Ref names may contain $( ), ; and backticks, so nothing derived
+            # from a tag is ever spliced into shell source: it arrives as an env
+            # var and is validated here before it can become an image tag.
+            # Requiring a digit first also makes "main" and "latest"
+            # unreachable from a release tag.
+            if ! printf '%s' "${tag}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+              echo "release tag '${REF_NAME}' is not vX.Y.Z or vX.Y.Z-<prerelease>" >&2
+              exit 1
+            fi
           else
             tag=main
           fi
@@ -139,6 +156,8 @@ jobs:
         run: scripts/ee_verify_base.sh
 
       - name: Build the image
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           ansible-builder build \
             --container-runtime podman \
@@ -146,7 +165,7 @@ jobs:
             --tag trustee-ee:smoke \
             --context "$RUNNER_TEMP/ee-context" \
             --file execution-environment.yml \
-            --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${{ steps.tag.outputs.tag }} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
+            --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${TAG} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
 
       - name: Smoke test
         run: python3 scripts/ee_smoke.py --image trustee-ee:smoke
@@ -195,9 +214,10 @@ jobs:
         id: push
         env:
           ARCH: ${{ matrix.arch }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
-          ref="${IMAGE}:${{ steps.tag.outputs.tag }}-${ARCH}"
+          ref="${IMAGE}:${TAG}-${ARCH}"
           podman tag trustee-ee:smoke "$ref"
           podman push --digestfile "$RUNNER_TEMP/digest" "$ref"
           printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
@@ -318,13 +338,28 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          # Tags are needed to tell whether this release is the highest one
+          # before :latest is moved.
+          fetch-depth: 0
 
       - name: Determine the image tag
         id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
-            tag="${GITHUB_REF_NAME#v}"
+          if [ "${EVENT}" = "release" ]; then
+            tag="${REF_NAME#v}"
+            # Ref names may contain $( ), ; and backticks, so nothing derived
+            # from a tag is ever spliced into shell source: it arrives as an env
+            # var and is validated here before it can become an image tag.
+            # Requiring a digit first also makes "main" and "latest"
+            # unreachable from a release tag.
+            if ! printf '%s' "${tag}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+              echo "release tag '${REF_NAME}' is not vX.Y.Z or vX.Y.Z-<prerelease>" >&2
+              exit 1
+            fi
           else
             tag=main
           fi
@@ -351,9 +386,13 @@ jobs:
 
       - name: Create and push the manifest
         id: manifest
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          EVENT: ${{ github.event_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           set -euo pipefail
-          tag="${{ steps.tag.outputs.tag }}"
+          tag="${TAG}"
           podman manifest rm "${IMAGE}:${tag}" >/dev/null 2>&1 || true
           podman manifest create "${IMAGE}:${tag}"
           # The architecture list comes from the digests that were published, not
@@ -378,9 +417,17 @@ jobs:
           # :latest follows releases, not every main build, and never a
           # pre-release. It points at the same digest, so the signature applied
           # below covers it too.
-          if [ "${GITHUB_EVENT_NAME}" = "release" ] && [ "${{ github.event.release.prerelease }}" != "true" ]; then
-            echo "promoting ${tag} to :latest"
-            podman manifest push --all "${IMAGE}:${tag}" "docker://${IMAGE}:latest"
+          # :latest follows the NEWEST release, not the most recently published
+          # one. Without this, a backport such as v0.1.1 published after v0.2.0
+          # would move :latest backwards.
+          if [ "${EVENT}" = "release" ] && [ "${PRERELEASE}" != "true" ]; then
+            highest="$(git tag --sort=-v:refname | head -1)"
+            if [ "${highest}" = "v${tag}" ]; then
+              echo "promoting ${tag} to :latest (highest release)"
+              podman manifest push --all "${IMAGE}:${tag}" "docker://${IMAGE}:latest"
+            else
+              echo "${tag} is not the highest release (${highest}); leaving :latest alone"
+            fi
           fi
 
           printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/manifest-digest")" >> "$GITHUB_OUTPUT"
@@ -413,6 +460,8 @@ jobs:
         env:
           DIGEST: ${{ steps.manifest.outputs.digest }}
           TAG: ${{ steps.tag.outputs.tag }}
+          EVENT: ${{ github.event_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           {
             echo "### Published \`${IMAGE}:${TAG}\`"
@@ -420,7 +469,7 @@ jobs:
             echo "\`${IMAGE}@${DIGEST}\`"
             echo
             echo "Index verified to contain amd64 and arm64; signed and verified."
-            if [ "${GITHUB_EVENT_NAME}" = "release" ] && [ "${{ github.event.release.prerelease }}" != "true" ]; then
+            if [ "${EVENT}" = "release" ] && [ "${PRERELEASE}" != "true" ]; then
               echo
               echo "\`:latest\` moved to this digest."
             fi
