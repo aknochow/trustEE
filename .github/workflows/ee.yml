@@ -113,6 +113,12 @@ jobs:
           # both the signature check and the build. Retry once so a registry
           # flake does not become a human re-run; a real build error fails twice
           # and is still reported.
+          # TRUSTEE_VERSION lands only in an OCI label, never in a path or a
+          # gate, so run builds label the image "dev" rather than splicing
+          # github.ref_name into shell source: ref names legally contain $, (,
+          # ) and backticks, and a dispatched branch would execute them. The
+          # publish build sets the real version through TAG, which that
+          # workflow validates in a dedicated step.
           build() {
             ansible-builder build \
               --container-runtime podman \
@@ -120,7 +126,7 @@ jobs:
               --tag trustee-ee:smoke \
               --context "$RUNNER_TEMP/ee-context" \
               --file execution-environment.yml \
-              --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${{ github.ref_name }} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
+              --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=dev --build-arg TRUSTEE_REVISION=${{ github.sha }}"
           }
           build || { echo "build failed, retrying once in case this is a registry hiccup"; sleep 15; build; }
 
