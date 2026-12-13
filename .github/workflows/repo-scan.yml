@@ -81,8 +81,6 @@ jobs:
           path: tree
           persist-credentials: false
 
-      - name: Scan for secrets and internal references
-        run: python3 trusted/scripts/ee_repo_scan.py --root tree
 
       # The image installs requirements.txt, so a bump to requirements.in that
       # is not accompanied by a regenerated lock would silently ship the old

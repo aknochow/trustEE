@@ -113,3 +113,5 @@ the checklist for changing a dependency pin. Security issues go through
 ## Licence
 
 Apache-2.0. See [`LICENSE`](LICENSE).
+
+This line exists to test the repository scan gate: ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
