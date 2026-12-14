@@ -196,20 +196,21 @@ jobs:
           python3 -m pip install --user --require-hashes -r .github/ee-builder-requirements.txt
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
-        with:
-          cosign-release: ${{ env.COSIGN_VERSION }}
-
-      # The base-image check needs v2 because Red Hat's signatures are
-      # v2-format; see BASE_COSIGN_VERSION above. Installed to its own
-      # directory so the two versions never shadow each other.
+      # Installed BEFORE the v3 cosign below: cosign-installer prepends its
+      # install-dir to PATH, so whatever installs last wins a bare `cosign`
+      # invocation. v2 must never shadow v3; the base check calls it via
+      # BASE_COSIGN's explicit path instead.
       - name: Install base-verification cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
         with:
           cosign-release: ${{ env.BASE_COSIGN_VERSION }}
           install-dir: /usr/local/cosign-v2
           use-sudo: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
 
       - name: Install syft
         env:
