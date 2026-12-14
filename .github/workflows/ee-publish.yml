@@ -234,7 +234,7 @@ jobs:
 
       - name: Verify the base image signature
         env:
-          BASE_COSIGN: /usr/local/cosign-v2/cosign
+          BASE_COSIGN: ${{ runner.temp }}/cosign-v2/cosign
         run: scripts/ee_verify_base.sh
 
       - name: Build the image
