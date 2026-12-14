@@ -73,6 +73,19 @@ ghcr.io/aknochow/trustee-ee:0.1.0     (multi-arch index)  sha256:080adc489d1b353
 :latest                                same digest as :0.1.0
 ```
 
+`v0.1.1` (2026-12-14, tag at `55a558fb6c4a9976553b3896007b0e00edd72b6d`) changed no
+image inputs — it is the same build definition after the CI hardening of #14, so
+its digests differ from v0.1.0's only through floating RPM resolution. It is also
+the release that exercised the ancestry check and `:latest` promotion live for
+the first time:
+
+```text
+ghcr.io/aknochow/trustee-ee:0.1.1     (multi-arch index)  sha256:5b66e47cce86bea9aa0dedb595cf033f4fedecec73078ca48adefe09a7c02068
+  amd64  sha256:1d03e8987c467f8a3d1d3d5424d592f095f5507b5c17b1e3110f4e275a027652
+  arm64  sha256:e173bce030933fd97bd590487e48b00be59e5a20a62ef7491103f5e2b87da31d
+:latest                                same digest as :0.1.1
+```
+
 Before `v0.1.0` there is nothing to roll back to, which is worth stating plainly
 rather than implying an older release exists. The superseded 2026-12-11 build's
 digests remain pullable by digest (a digest is immutable) but no tag points at
