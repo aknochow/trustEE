@@ -521,7 +521,12 @@ jobs:
           # The authfile is pinned to a path this workflow controls, so the
           # skopeo steps below never depend on the runner's XDG_RUNTIME_DIR
           # matching wherever podman would write credentials by default.
+          # REGISTRY_AUTH_FILE is exported for the whole job, so every
+          # podman invocation — manifest add, manifest push, and the podman
+          # subprocess inside scripts/ee_manifest_arches.py — reads the
+          # same credentials without needing an --authfile flag each.
           printf '%s' "$GHCR_TOKEN" | podman login --authfile "$RUNNER_TEMP/ghcr-auth.json" --username "$GHCR_USER" --password-stdin ghcr.io
+          printf 'REGISTRY_AUTH_FILE=%s\n' "$RUNNER_TEMP/ghcr-auth.json" >> "$GITHUB_ENV"
           printf '%s' "$GHCR_TOKEN" | cosign login ghcr.io --username "$GHCR_USER" --password-stdin
 
       - name: Create and push the index to a pending tag

@@ -58,7 +58,7 @@
       "versioningTemplate": "semver"
     },
     {
-      "description": "cosign v2 that verifies the Red Hat base image only (BASE_COSIGN_VERSION). Capped at v2: cosign v3 cannot verify Red Hat's v2-format signatures against a pinned key (verified live 2026-12-14, see docs/design-decisions.md). Re-test on every base digest bump and drop this pin once Red Hat's format becomes v3-verifiable. Defined in both ee.yml and ee-publish.yml, so both files are matched; a bump that only reached one would leave the other pinned.",
+      "description": "cosign v2 that verifies the Red Hat base image only (BASE_COSIGN_VERSION). Distinguished from the signing cosign by depType cosign-base and capped below v3: cosign v3 cannot verify Red Hat's v2-format signatures against a pinned key (verified live 2026-12-14, see docs/design-decisions.md). Re-test on every base digest bump and drop this pin once Red Hat's format becomes v3-verifiable. Defined in both ee.yml and ee-publish.yml, so both files are matched; a bump that only reached one would leave the other pinned.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^\\.github/workflows/ee\\.yml$/",
@@ -68,7 +68,8 @@
         "\\n  BASE_COSIGN_VERSION: (?<currentValue>v[\\d.]+)"
       ],
       "datasourceTemplate": "github-releases",
-      "depNameTemplate": "sigstore/cosign-v2",
+      "depNameTemplate": "sigstore/cosign",
+      "depTypeTemplate": "cosign-base",
       "versioningTemplate": "semver"
     },
     {
@@ -98,12 +99,12 @@
       "enabled": false
     },
     {
-      "description": "cosign v2 (BASE_COSIGN_VERSION) verifies the Red Hat base image and must stay below v3.0.0: v3 cannot verify Red Hat's v2-format signatures against a pinned key. The signing cosign (sigstore/cosign) is a separate dependency and is deliberately uncapped.",
+      "description": "The base-verification cosign (depType cosign-base) must stay below v3.0.0: v3 cannot verify Red Hat's v2-format signatures against a pinned key. The signing cosign is the same package without this depType and is deliberately uncapped, so the two rules never collide.",
       "matchDatasources": [
         "github-releases"
       ],
-      "matchPackageNames": [
-        "sigstore/cosign-v2"
+      "matchDepTypes": [
+        "cosign-base"
       ],
       "allowedVersions": "<3.0.0"
     },

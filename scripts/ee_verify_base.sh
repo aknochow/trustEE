@@ -30,7 +30,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 base_cosign="${BASE_COSIGN:-cosign}"
 
 if ! command -v "${base_cosign}" >/dev/null 2>&1; then
-  echo "cosign is required to verify the base image signature" >&2
+  echo "cosign v2 not found at '${base_cosign}'." >&2
+  echo "Set BASE_COSIGN to the v2 binary; the workflows install it at \${RUNNER_TEMP}/cosign-v2/cosign." >&2
   exit 1
 fi
 
