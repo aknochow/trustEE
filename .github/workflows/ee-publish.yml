@@ -518,7 +518,10 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s' "$GHCR_TOKEN" | podman login --username "$GHCR_USER" --password-stdin ghcr.io
+          # The authfile is pinned to a path this workflow controls, so the
+          # skopeo steps below never depend on the runner's XDG_RUNTIME_DIR
+          # matching wherever podman would write credentials by default.
+          printf '%s' "$GHCR_TOKEN" | podman login --authfile "$RUNNER_TEMP/ghcr-auth.json" --username "$GHCR_USER" --password-stdin ghcr.io
           printf '%s' "$GHCR_TOKEN" | cosign login ghcr.io --username "$GHCR_USER" --password-stdin
 
       - name: Create and push the index to a pending tag
@@ -615,8 +618,13 @@ jobs:
           DIGEST: ${{ steps.manifest.outputs.digest }}
           COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
         run: |
+          # The identity is read from the ambient GITHUB_REF/GITHUB_REPOSITORY
+          # runner variables rather than interpolated into the script: a
+          # template expansion inside a run: block is shell source, and this
+          # file does not splice ref names into shell source anywhere else
+          # either.
           cosign verify-attestation --type spdxjson \
-            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ee-publish.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "${IMAGE}@${DIGEST}" >/dev/null
 
@@ -641,8 +649,7 @@ jobs:
           DIGEST: ${{ steps.manifest.outputs.digest }}
         run: |
           set -euo pipefail
-          authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
-          [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
+          authfile="${RUNNER_TEMP}/ghcr-auth.json"
           err="$(mktemp)"
           check_tag() {
             # Sets "absent" or "resolved:<digest>"; exits 1 on any
@@ -693,8 +700,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
-          [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
+          authfile="${RUNNER_TEMP}/ghcr-auth.json"
           err="$(mktemp)"
           current=""
           found=false
@@ -726,6 +732,13 @@ jobs:
             echo "Move :main manually if this is the intended direction, then re-run." >&2
             exit 1
           fi
+          # The label comes from the existing registry state, which this
+          # guard exists to distrust; validate its shape before it reaches
+          # a command line. A revision label is always a full commit SHA.
+          if ! printf '%s' "${current}" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "refusing: ${IMAGE}:main-amd64 carries an unexpected revision label: ${current}" >&2
+            exit 1
+          fi
           if [ "${current}" = "${{ github.sha }}" ]; then
             echo "re-publishing the same commit; moving :main"
             exit 0
@@ -752,8 +765,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${TAG}"
-          authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
-          [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
+          authfile="${RUNNER_TEMP}/ghcr-auth.json"
           for ref_file in digest-*.json; do
             arch=$(jq -r .arch "$ref_file")
             archdigest=$(jq -r .digest "$ref_file")
@@ -816,7 +828,7 @@ jobs:
           COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
         run: |
           cosign verify-attestation --type spdxjson \
-            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ee-publish.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "${IMAGE}:${TAG}" >/dev/null
 

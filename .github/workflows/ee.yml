@@ -54,11 +54,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  COSIGN_VERSION: v3.1.6
   # v2 for the base-image check only; see ee-publish.yml for the full
   # rationale — Red Hat publishes v2-format signatures that cosign v3
   # cannot verify against a pinned key (verified live against v3.1.6,
-  # 2026-12-14). Re-test on every base digest bump.
+  # 2026-12-14). Re-test on every base digest bump. This workflow builds
+  # and gates only; it signs nothing, so it installs no cosign v3.
   BASE_COSIGN_VERSION: v2.5.3
   SYFT_VERSION: v1.57.2
 
@@ -88,23 +88,16 @@ jobs:
           python3 -m pip install --user --require-hashes -r .github/ee-builder-requirements.txt
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # Installed BEFORE the v3 cosign below: cosign-installer prepends its
-      # install-dir to PATH, so whatever installs last wins a bare `cosign`
-      # invocation. v2 must never shadow v3; the base check calls it via
-      # BASE_COSIGN's explicit path instead. runner.temp rather than
-      # /usr/local because the installer cannot sudo into /usr/local with
-      # use-sudo: false.
+      # The only cosign consumer in this workflow is the base-image
+      # check, which runs the v2 binary via BASE_COSIGN's explicit path.
+      # runner.temp rather than /usr/local because the installer cannot
+      # sudo into /usr/local with use-sudo: false.
       - name: Install base-verification cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
         with:
           cosign-release: ${{ env.BASE_COSIGN_VERSION }}
           install-dir: ${{ runner.temp }}/cosign-v2
           use-sudo: false
-
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
-        with:
-          cosign-release: ${{ env.COSIGN_VERSION }}
 
       - name: Install syft
         env:
