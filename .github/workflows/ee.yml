@@ -54,7 +54,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  COSIGN_VERSION: v2.5.3
+  COSIGN_VERSION: v3.1.6
+  # v2 for the base-image check only; see ee-publish.yml for the full
+  # rationale — Red Hat publishes v2-format signatures that cosign v3
+  # cannot verify against a pinned key (verified live against v3.1.6,
+  # 2026-12-14). Re-test on every base digest bump.
+  BASE_COSIGN_VERSION: v2.5.3
   SYFT_VERSION: v1.57.2
 
 jobs:
@@ -86,10 +91,16 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
         with:
-          # cosign v3 does not find Red Hat's signatures and reports
-          # "no matching signatures", which would make a valid base look
-          # unsigned. Pinned to v2 deliberately; see scripts/ee_verify_base.sh.
           cosign-release: ${{ env.COSIGN_VERSION }}
+
+      # The base-image check needs v2 because Red Hat's signatures are
+      # v2-format; see BASE_COSIGN_VERSION in this file.
+      - name: Install base-verification cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: ${{ env.BASE_COSIGN_VERSION }}
+          install-dir: /usr/local/cosign-v2
+          use-sudo: false
 
       - name: Install syft
         env:
@@ -110,6 +121,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Verify the base image signature
+        env:
+          BASE_COSIGN: /usr/local/cosign-v2/cosign
         run: scripts/ee_verify_base.sh
 
       - name: Build the image

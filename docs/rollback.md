@@ -51,8 +51,10 @@ resolves to the per-arch digests that were signed and smoke-tested.
    docs/verify.md shows both identities and is the reference for the
    general case.
 
-   Use cosign v2; v3 reports `no matching signatures` for these images, which
-   makes a correctly signed image look unsigned.
+   Use the newest cosign available to you. Both v2 and v3 verify these
+   signatures (the repository's own signing and verification runs on v3); the
+   cosign v2 pin that used to appear here applied to Red Hat's base-image
+   signatures, not to these images.
 4. Run one job against the rolled-back environment before declaring it healthy.
    A signature proves provenance, not that the previous image still behaves well
    against the current cluster.

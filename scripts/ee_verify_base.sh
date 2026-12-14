@@ -13,23 +13,32 @@
 # key is not in the public Sigstore trusted root, so cosign cannot check log
 # inclusion. The signature over the digest is still checked against the key.
 #
-# Requires cosign v2. cosign v3 does not read the same signature location and
-# reports "no matching signatures" for these images, which would make a valid
-# base look unsigned. The guard below turns that into a clear message instead.
+# Requires cosign v2 for this check, on purpose. Red Hat publishes v2-format
+# simple-signing signatures, and cosign v3 cannot verify them against a pinned
+# public key: verified live against v3.1.6 on 2026-12-14 (every
+# registry-referrers mode, and every tlog/sct flag combination, reports "no
+# matching signatures exist" for a correctly signed base). The workflows
+# install v2 separately as BASE_COSIGN and pass it in BASE_COSIGN below; the
+# signing and attestation of THIS repository's own images uses cosign v3.
+# This is not a pin out of inertia: re-test on every base-image digest bump
+# and on every cosign major release, and drop this once Red Hat's signature
+# format becomes v3-verifiable.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-if ! command -v cosign >/dev/null 2>&1; then
+base_cosign="${BASE_COSIGN:-cosign}"
+
+if ! command -v "${base_cosign}" >/dev/null 2>&1; then
   echo "cosign is required to verify the base image signature" >&2
   exit 1
 fi
 
-cosign_major="$(cosign version 2>/dev/null | sed -n 's/^GitVersion: *v\([0-9]\{1,\}\).*/\1/p' | head -1)"
+cosign_major="$("${base_cosign}" version 2>/dev/null | sed -n 's/^GitVersion: *v\([0-9]\{1,\}\).*/\1/p' | head -1)"
 if [ "${cosign_major:-}" != "2" ]; then
-  echo "cosign v2 is required, found v${cosign_major:-unknown}" >&2
-  echo "cosign v3 reports 'no matching signatures' for Red Hat's images." >&2
-  echo "Install cosign v2 (the workflows pin it) and retry." >&2
+  echo "cosign v2 is required for the base-image check, found v${cosign_major:-unknown}" >&2
+  echo "cosign v3 cannot verify Red Hat's v2-format signatures against a pinned key" >&2
+  echo "(verified live against v3.1.6; see docs/design-decisions.md)." >&2
   exit 1
 fi
 
@@ -52,7 +61,7 @@ max_attempts=3
 err="$(mktemp)"
 trap 'rm -f "${err}"' EXIT
 while :; do
-  if cosign verify \
+  if "${base_cosign}" verify \
       --key "${root}/execution-environment-redhat-key.pem" \
       --insecure-ignore-tlog \
       "${image}@${digest}" > /dev/null 2>"${err}"; then
