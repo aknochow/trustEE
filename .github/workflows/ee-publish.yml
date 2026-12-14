@@ -199,12 +199,14 @@ jobs:
       # Installed BEFORE the v3 cosign below: cosign-installer prepends its
       # install-dir to PATH, so whatever installs last wins a bare `cosign`
       # invocation. v2 must never shadow v3; the base check calls it via
-      # BASE_COSIGN's explicit path instead.
+      # BASE_COSIGN's explicit path instead. runner.temp rather than
+      # /usr/local because the installer cannot sudo into /usr/local with
+      # use-sudo: false.
       - name: Install base-verification cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
         with:
           cosign-release: ${{ env.BASE_COSIGN_VERSION }}
-          install-dir: /usr/local/cosign-v2
+          install-dir: ${{ runner.temp }}/cosign-v2
           use-sudo: false
 
       - name: Install cosign
