@@ -5,9 +5,10 @@ can be checked without trusting this repository's word for it.
 
 ## Which cosign version
 
-Any current cosign works for this repository's images: signatures and
-attestations are verified by both v2 and v3 (checked live against v2.5.3 and
-v3.1.6). Use the newest release available to you.
+Signatures verify under both cosign v2 and v3 (checked live against v2.5.3
+and v3.1.6). The SBOM attestations are published as OCI 1.1 referrers, which
+cosign v2 cannot read — v2.5.3 only sees the legacy tag store. Use cosign
+v3 or newer (or other referrers-aware tooling) for `verify-attestation`.
 
 ## Signature
 
@@ -52,7 +53,8 @@ cosign verify-attestation \
 The same SPDX documents are uploaded as build artifacts on every run. The
 publish workflow runs this verification against the published digest *and*
 against the published tag, after the tags move, so neither the attestation nor
-the tag-resolution path can silently rot.
+the tag-resolution path can silently rot. The command requires cosign v3 or
+newer: the attestations are OCI 1.1 referrers, which v2 cannot read.
 
 ## Both architectures are really there
 

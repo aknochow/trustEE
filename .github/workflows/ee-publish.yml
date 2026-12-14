@@ -363,11 +363,13 @@ jobs:
       - name: Attest SBOM
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
-          # OCI 1.1 referrers, so `cosign verify-attestation` (v2 and v3)
-          # and other referrer-aware tooling can read the attestation. The
-          # legacy cosign tag store is invisible to verify-attestation,
-          # which made the documented consumer command fail even though
-          # the attestation existed (finding 6).
+          # OCI 1.1 referrers, so `cosign verify-attestation` v3 and other
+          # referrer-aware tooling can read the attestation. The legacy
+          # cosign tag store is invisible to verify-attestation v3, which
+          # made the documented consumer command fail even though the
+          # attestation existed (finding 6). Note cosign v2 cannot read
+          # this format at all; docs/verify.md scopes the version claim
+          # accordingly.
           COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
         run: cosign attest --yes --predicate sbom.spdx.json --type spdxjson "${IMAGE}@${DIGEST}" >/dev/null
 
@@ -605,10 +607,13 @@ jobs:
       # The consumer-facing claim, exercised by the pipeline itself: the
       # documented command in docs/verify.md must succeed against the
       # published index. Without this a maintainer would never notice the
-      # consumer path failing (finding 6's original trap).
+      # consumer path failing (finding 6's original trap). The referrers
+      # mode is set explicitly to match the attest steps, so the gate and
+      # the writer can never drift apart on read behaviour.
       - name: Verify the SBOM attestations as a consumer would
         env:
           DIGEST: ${{ steps.manifest.outputs.digest }}
+          COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
         run: |
           cosign verify-attestation --type spdxjson \
             --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
@@ -808,6 +813,7 @@ jobs:
       - name: Verify the consumer path via the published tag
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+          COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
         run: |
           cosign verify-attestation --type spdxjson \
             --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
