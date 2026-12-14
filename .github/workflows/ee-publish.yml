@@ -7,7 +7,19 @@ name: Publish execution environment
 # pull request runs. Step-level `if:` guards narrow which steps execute, not
 # which token the job holds: every action in a job shares its token, so a
 # compromised or careless action could use write permissions that no step
-# guards. Here the permissions exist only on a run that is allowed to publish.
+# guards.
+#
+# Read the next part as a limitation, not a promise. This file is repository
+# content, and GitHub executes the copy of it that lives on the ref being
+# built. Anyone with write access to a branch here can put a copy of this file
+# — with any guard, gate or permission block edited out — on their branch and
+# publish and sign from it. The `environment:` declarations below are a hook
+# for the repository-settings work that would stop that: they change nothing
+# on their own until protection rules are configured on the environment, which
+# requires a tier that supports protected branches. Until that lands, write
+# access to this repository IS the ability to publish and sign under this
+# namespace; grant it accordingly and do not rely on anything in this file to
+# bound who can publish.
 #
 # The build steps are duplicated from ee.yml rather than shared. A reusable
 # workflow or a rebuild-free handoff would remove the duplication, but the
@@ -42,7 +54,6 @@ on:
     # A GitHub Release is the release trigger: notes exist before the image
     # becomes pullable, and a stray tag push cannot publish.
     types: [published]
-  workflow_dispatch:
 
 permissions: {}
 
@@ -75,13 +86,19 @@ jobs:
   publish:
     needs: scan
     name: "Publish EE (${{ matrix.arch }})"
-    # workflow_dispatch can be started against any branch that contains this
-    # file, and its on: block cannot restrict the ref. Without this guard a
-    # collaborator could publish and sign an unmerged branch under the
-    # production tags. Releases arrive as refs/tags/vX.Y.Z.
-    # A release event is the only way a tag ref may publish. Accepting any
-    # refs/tags/v* ref regardless of event would let a workflow_dispatch from a
-    # tag publish that commit under the production tags.
+    # A hook for the repository-settings work, not a gate: naming an
+    # environment changes nothing until protection rules are configured on it,
+    # which requires a tier that supports protected branches. It does not
+    # require approval today, and nothing in this file can make it.
+    environment: ee-publish
+    # The triggers in on: are the real boundary of this job's reachability:
+    # workflow_dispatch was removed from on: entirely, because dispatchability
+    # is decided by the default branch's file while the dispatched run executes
+    # the target ref's copy of this workflow — a collaborator could dispatch a
+    # branch whose copy has this guard deleted. This guard is kept as defence
+    # in depth against accidental future triggers, not as the boundary: a
+    # release event can still publish any tagged commit, which the ancestry
+    # check below narrows to commits on main.
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'release' && startsWith(github.ref, 'refs/tags/v'))
@@ -135,6 +152,29 @@ jobs:
             tag=main
           fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the release commit is on main
+        # F2: a GitHub Release can point at any commit — merged or not — and
+        # before this check the pipeline would build, sign and publish it.
+        # Decision D2: main only. No maintenance branches exist; when one is
+        # cut, extend the accepted branch list here. Deliberately not a glob:
+        # a glob is satisfied by an attacker who names their branch to match.
+        # Uses the compare API, not `git merge-base --is-ancestor`: the
+        # checkout above is shallow and merge-base produces false negatives on
+        # shallow clones, which would block a valid release.
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # compare/<sha>...main reports main's relationship to the release commit:
+          # "ahead" or "identical" means the commit is contained in main.
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${SHA}...main" --jq .status)"
+          case "$status" in
+            ahead|identical) echo "$SHA is on main" ;;
+            *) echo "refusing to publish: $SHA is not on main (compare: $status)" >&2; exit 1 ;;
+          esac
 
       - name: Install ansible-builder
         run: |
@@ -357,6 +397,10 @@ jobs:
     # makes the run history lie about what was published.
     name: Publish multi-arch manifest
     needs: publish
+    # Same hook, same caveat as the publish job: binds nothing until protection
+    # rules are configured on the environment, which needs a tier that supports
+    # protected branches.
+    environment: ee-publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

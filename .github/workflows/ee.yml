@@ -3,12 +3,18 @@ name: Execution environment
 # Build and gate the execution environment on pull requests, on a schedule,
 # and on demand.
 #
-# This workflow is read-only on purpose: it holds no ability to push a package
-# or mint an OIDC token, so no action it runs can publish or sign, however a
-# guard is written. Publishing lives in ee-publish.yml, which grants those
-# permissions only for the main-branch run that actually uses them. The two
-# files repeat the build steps rather than sharing them; see the comment in
-# ee-publish.yml.
+# This workflow is read-only on purpose: the jobs below hold no ability to
+# push a package or mint an OIDC token. That is a property of this copy of the
+# file running from main, not a guarantee about the repository: a
+# pull_request event executes the PR head's copy of this file, so anyone with
+# write access to a same-repo branch can put `packages: write` and a push step
+# in their copy and run it at PR time, before any review. Fork PRs cannot do
+# this — GitHub forces read-only tokens on them. Until the repository-settings
+# work lands (an Environment with required reviewers, on a tier that supports
+# protected branches), write access to this repository is equivalent to the
+# ability to publish and sign; publishing lives in ee-publish.yml, whose header
+# says the same thing. The two files repeat the build steps rather than
+# sharing them; see the comment in ee-publish.yml.
 #
 # Gates, all of which must pass:
 #   - the base image's Red Hat signature is verified against a vendored key
