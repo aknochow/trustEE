@@ -50,8 +50,9 @@ cosign verify-attestation \
 ```
 
 The same SPDX documents are uploaded as build artifacts on every run. The
-publish workflow runs this exact verification against the published index on
-every release, so the consumer command cannot silently rot.
+publish workflow runs this verification against the published digest *and*
+against the published tag, after the tags move, so neither the attestation nor
+the tag-resolution path can silently rot.
 
 ## Both architectures are really there
 

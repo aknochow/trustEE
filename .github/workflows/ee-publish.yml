@@ -499,6 +499,16 @@ jobs:
           pattern: sbom-*
           merge-multiple: false
 
+      # The guards and tag moves below rest on skopeo. It ships on the
+      # runner image, but that is an environment assumption, not something
+      # this repository controls — and every other tool the pipeline
+      # depends on is installed explicitly. Fail closed before the guards
+      # run rather than mid-publish.
+      - name: Verify skopeo is available
+        run: |
+          set -euo pipefail
+          skopeo --version
+
       - name: Log in to GHCR
         env:
           GHCR_USER: ${{ github.actor }}
@@ -611,9 +621,12 @@ jobs:
       # index, and :latest — move in ONE step after ALL of these guards,
       # so no consumer-facing tag can move on a partial pass.
       #
-      # Every guard below fails CLOSED: a registry lookup that cannot
-      # distinguish "tag does not exist" from "lookup failed" is a refusal,
-      # never a silent pass.
+      # Every guard below fails CLOSED. "Tag does not exist" is only
+      # accepted after THREE consecutive inspections that each fail with
+      # the registry's not-found signature — a transient error cannot
+      # masquerade as absence, and any lookup failure with different text
+      # is a refusal, never a silent pass. This mirrors the bounded-retry
+      # pattern in scripts/ee_verify_base.sh.
       - name: Refuse to rewrite a published release tag
         if: github.event_name == 'release'
         env:
@@ -624,43 +637,49 @@ jobs:
           authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
           [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
           err="$(mktemp)"
-          for ref_file in digest-*.json; do
-            arch=$(jq -r .arch "$ref_file")
-            archdigest=$(jq -r .digest "$ref_file")
-            if existing="$(skopeo inspect --authfile "$authfile" --format '{{.Digest}}' "docker://${IMAGE}:${TAG}-${arch}" 2>"$err")"; then
-              if [ "${existing}" != "${archdigest}" ]; then
-                echo "refusing: ${IMAGE}:${TAG}-${arch} already resolves to ${existing}; this build produced ${archdigest}" >&2
+          check_tag() {
+            # Sets "absent" or "resolved:<digest>"; exits 1 on any
+            # inconclusive lookup.
+            local tag="$1" want="$2" attempt=0 resolved=""
+            while [ "$attempt" -lt 3 ]; do
+              attempt=$((attempt + 1))
+              if existing="$(skopeo inspect --authfile "$authfile" --format '{{.Digest}}' "docker://${IMAGE}:${tag}" 2>"$err")"; then
+                resolved="$existing"
+                break
+              fi
+              if grep -qiE 'manifest unknown|not found|404' "$err"; then
+                sleep 5
+                continue
+              fi
+              echo "could not determine the existing digest for ${IMAGE}:${tag}; refusing to guess" >&2
+              cat "$err" >&2
+              exit 1
+            done
+            if [ -n "$resolved" ]; then
+              if [ "$resolved" != "$want" ]; then
+                echo "refusing: ${IMAGE}:${tag} already resolves to ${resolved}; this build produced ${want}" >&2
                 echo "A published version tag is immutable. Cut a new release; do not re-run this one." >&2
                 exit 1
               fi
-            elif grep -qiE 'manifest unknown|not found|404' "$err"; then
-              echo "${TAG}-${arch}: no existing tag, first publish"
+              echo "${tag}: already at the digest this build produced"
             else
-              echo "could not determine the existing digest for ${IMAGE}:${TAG}-${arch}; refusing to guess" >&2
-              cat "$err" >&2
-              exit 1
+              echo "${tag}: confirmed absent on ${attempt} lookups, first publish"
             fi
+          }
+          for ref_file in digest-*.json; do
+            check_tag "${TAG}-$(jq -r .arch "$ref_file")" "$(jq -r .digest "$ref_file")"
           done
-          if existing="$(skopeo inspect --authfile "$authfile" --format '{{.Digest}}' "docker://${IMAGE}:${TAG}" 2>"$err")"; then
-            if [ "${existing}" != "${DIGEST}" ]; then
-              echo "refusing: ${IMAGE}:${TAG} already resolves to ${existing}; this build produced ${DIGEST}" >&2
-              echo "A published version tag is immutable. Cut a new release; do not re-run this one." >&2
-              exit 1
-            fi
-          elif grep -qiE 'manifest unknown|not found|404' "$err"; then
-            echo "${TAG}: no existing tag, first publish"
-          else
-            echo "could not determine the existing digest for ${IMAGE}:${TAG}; refusing to guess" >&2
-            cat "$err" >&2
-            exit 1
-          fi
+          check_tag "${TAG}" "${DIGEST}"
           rm -f "$err"
 
       # F9 for :main — it may only move forward. A re-run of an older main
       # publish must not roll :main back to a superseded commit. Fails
       # closed: an unreadable :main, or a :main without a revision label,
       # is a refusal — the operator can move it manually, but the guard
-      # never silently passes.
+      # never silently passes. The label is read from the :main-amd64
+      # single-arch manifest rather than the index, so the check does not
+      # depend on skopeo's index-to-config resolution semantics; both
+      # carry the same TRUSTEE_REVISION.
       - name: Refuse to move :main backwards
         if: github.event_name == 'push'
         env:
@@ -670,17 +689,29 @@ jobs:
           authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
           [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
           err="$(mktemp)"
-          if ! current="$(skopeo inspect --authfile "$authfile" --format '{{ index .Labels "org.opencontainers.image.revision" }}' "docker://${IMAGE}:main" 2>"$err")"; then
-            if grep -qiE 'manifest unknown|not found|404' "$err"; then
-              echo ":main has never been published; moving it now"
-              exit 0
+          current=""
+          attempt=0
+          while [ "$attempt" -lt 3 ]; do
+            attempt=$((attempt + 1))
+            if current="$(skopeo inspect --authfile "$authfile" --format '{{ index .Labels "org.opencontainers.image.revision" }}' "docker://${IMAGE}:main-amd64" 2>"$err")"; then
+              break
             fi
-            echo "could not read the current ${IMAGE}:main; refusing to guess" >&2
+            if grep -qiE 'manifest unknown|not found|404' "$err"; then
+              current=""
+              sleep 5
+              continue
+            fi
+            echo "could not read the current ${IMAGE}:main-amd64; refusing to guess" >&2
             cat "$err" >&2
             exit 1
+          done
+          rm -f "$err"
+          if [ -z "$current" ]; then
+            echo ":main has never been published; moving it now"
+            exit 0
           fi
           if [ -z "${current}" ] || [ "${current}" = "<no value>" ]; then
-            echo "refusing: ${IMAGE}:main exists but carries no revision label, so its age cannot be established" >&2
+            echo "refusing: ${IMAGE}:main-amd64 exists but carries no revision label, so its age cannot be established" >&2
             echo "Move :main manually if this is the intended direction, then re-run." >&2
             exit 1
           fi
@@ -763,6 +794,19 @@ jobs:
           else
             printf 'promoted=false\n' >> "$GITHUB_OUTPUT"
           fi
+
+      # The digest-path verification above proves the attestations exist;
+      # this proves the consumer's actual path — tag resolution — works
+      # after the tag move, so a stale or unmoved tag cannot pass while a
+      # consumer following docs/verify.md fails.
+      - name: Verify the consumer path via the published tag
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          cosign verify-attestation --type spdxjson \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${IMAGE}:${TAG}" >/dev/null
 
       - name: Record the manifest digest
         env:
