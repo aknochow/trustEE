@@ -85,9 +85,13 @@ jobs:
           # because nothing from tree/ is ever executed, sourced, cd'd
           # into, or passed to an action as an input — the header comment
           # states the three rules that must hold, and any step that
-          # breaks them is a review defect. Same-repository pull requests
-          # do not need this flag; forks do, and the scan exists
-          # precisely to review fork content before it reaches main.
+          # breaks them is a review defect. The safety is mechanical, not
+          # just comment-enforced: the trusted/ checkout above is pinned
+          # to github.event.pull_request.base.sha, which a fork cannot
+          # choose, so the scripts doing the reading can never come from
+          # tree/. Same-repository pull requests do not need this flag;
+          # forks do, and the scan exists precisely to review fork
+          # content before it reaches main.
           allow-unsafe-pr-checkout: true
 
       - name: Scan for secrets and internal references

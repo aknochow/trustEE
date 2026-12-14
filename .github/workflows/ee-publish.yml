@@ -425,7 +425,7 @@ jobs:
             echo
             echo "\`${IMAGE}@${DIGEST}\`"
             echo
-            echo "Signed and verified with cosign; SBOM attested as an OCI referrer; build provenance attested when the repository is public (it is, and the run notes when that changes)."
+            echo "Signed and verified with cosign; SBOM attested as an OCI referrer; build provenance attested when the repository is public."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The index is what consumers pull. It is assembled from the two digests that
@@ -692,14 +692,15 @@ jobs:
           [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
           err="$(mktemp)"
           current=""
+          found=false
           attempt=0
           while [ "$attempt" -lt 3 ]; do
             attempt=$((attempt + 1))
             if current="$(skopeo inspect --authfile "$authfile" --format '{{ index .Labels "org.opencontainers.image.revision" }}' "docker://${IMAGE}:main-amd64" 2>"$err")"; then
+              found=true
               break
             fi
             if grep -qiE 'manifest unknown|not found|404' "$err"; then
-              current=""
               sleep 5
               continue
             fi
@@ -708,10 +709,13 @@ jobs:
             exit 1
           done
           rm -f "$err"
-          if [ -z "$current" ]; then
+          if [ "$found" = false ]; then
             echo ":main has never been published; moving it now"
             exit 0
           fi
+          # An existing image with no revision label is NOT a first publish:
+          # a missing map key renders as empty output with a successful
+          # inspect, so the label check comes after the existence check.
           if [ -z "${current}" ] || [ "${current}" = "<no value>" ]; then
             echo "refusing: ${IMAGE}:main-amd64 exists but carries no revision label, so its age cannot be established" >&2
             echo "Move :main manually if this is the intended direction, then re-run." >&2
