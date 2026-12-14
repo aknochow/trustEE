@@ -68,7 +68,10 @@ than a local copy, so it reflects what the registry serves.
 
 ## Build provenance
 
-SLSA build provenance is attested on every publish:
+SLSA build provenance is attested on every publish. The workflow gates the
+step on the repository being public (GitHub refuses to persist attestations
+for user-owned private repositories) and says so in the run summary when it
+skips, so the two always agree:
 
 ```bash
 gh attestation verify oci://ghcr.io/aknochow/trustee-ee@sha256:<digest> \

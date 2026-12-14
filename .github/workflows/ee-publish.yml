@@ -411,43 +411,6 @@ jobs:
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "${IMAGE}@${DIGEST}" >/dev/null
 
-      # F9: a published version tag is immutable. The build is not
-      # reproducible (the base image and Python lock are pinned; the RPM
-      # install is not), so a re-run can produce different bytes. That must
-      # fail loudly instead of silently making a version tag serve new
-      # content under an old signature.
-      - name: Refuse to rewrite a published release tag
-        if: github.event_name == 'release'
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-          ARCH: ${{ matrix.arch }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-        run: |
-          set -euo pipefail
-          authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
-          [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
-          existing="$(skopeo inspect --authfile "$authfile" --format '{{.Digest}}' "docker://${IMAGE}:${TAG}-${ARCH}" 2>/dev/null || true)"
-          if [ -n "${existing}" ] && [ "${existing}" != "${DIGEST}" ]; then
-            echo "refusing: ${IMAGE}:${TAG}-${ARCH} already resolves to ${existing}; this build produced ${DIGEST}" >&2
-            echo "A published version tag is immutable. Cut a new release; do not re-run this one." >&2
-            exit 1
-          fi
-
-      # F8 completes here: the digest is signed, SBOM-attested and
-      # provenance-attested, and the tag move is a server-side registry
-      # copy, so the public tag never had an unsigned moment.
-      - name: Move the public architecture tag
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-          ARCH: ${{ matrix.arch }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-        run: |
-          set -euo pipefail
-          authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
-          [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
-          skopeo copy --authfile "$authfile" \
-            "docker://${IMAGE}@${DIGEST}" "docker://${IMAGE}:${TAG}-${ARCH}"
-
       - name: Record the published digest
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
@@ -459,7 +422,7 @@ jobs:
             echo
             echo "\`${IMAGE}@${DIGEST}\`"
             echo
-            echo "Signed and verified with cosign; SBOM attested as an OCI referrer; build provenance attested when the repository is public."
+            echo "Signed and verified with cosign; SBOM attested as an OCI referrer; build provenance attested when the repository is public (it is, and the run notes when that changes)."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The index is what consumers pull. It is assembled from the two digests that
@@ -613,7 +576,16 @@ jobs:
           COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
         run: |
           set -euo pipefail
-          for sbom in sbom-amd64/sbom.spdx.json sbom-arm64/sbom.spdx.json; do
+          # Derived from the artifacts like the manifest assembly above, so
+          # a new architecture cannot be silently missing its attestation.
+          shopt -s nullglob
+          sboms=(sbom-*/sbom.spdx.json)
+          if [ ${#sboms[@]} -eq 0 ]; then
+            echo "no SBOM artifacts found; refusing to publish an index without attestations" >&2
+            exit 1
+          fi
+          for sbom in "${sboms[@]}"; do
+            echo "attesting ${sbom}"
             cosign attest --yes --predicate "$sbom" --type spdxjson "${IMAGE}@${DIGEST}" >/dev/null
           done
 
@@ -630,9 +602,17 @@ jobs:
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "${IMAGE}@${DIGEST}" >/dev/null
 
-      # F9: a published version tag is immutable. The index assembled in
-      # this run must not replace a different one already serving the same
-      # version tag.
+      # F9: a published version tag is immutable. The build is not
+      # reproducible (the base image and Python lock are pinned; the RPM
+      # install is not), so a re-run can produce different bytes. That must
+      # fail loudly instead of silently making a version tag serve new
+      # content under an old signature. All public tags — per-arch, the
+      # index, and :latest — move in ONE step after ALL of these guards,
+      # so no consumer-facing tag can move on a partial pass.
+      #
+      # Every guard below fails CLOSED: a registry lookup that cannot
+      # distinguish "tag does not exist" from "lookup failed" is a refusal,
+      # never a silent pass.
       - name: Refuse to rewrite a published release tag
         if: github.event_name == 'release'
         env:
@@ -642,28 +622,66 @@ jobs:
           set -euo pipefail
           authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
           [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
-          existing="$(skopeo inspect --authfile "$authfile" --format '{{.Digest}}' "docker://${IMAGE}:${TAG}" 2>/dev/null || true)"
-          if [ -n "${existing}" ] && [ "${existing}" != "${DIGEST}" ]; then
-            echo "refusing: ${IMAGE}:${TAG} already resolves to ${existing}; this build produced ${DIGEST}" >&2
-            echo "A published version tag is immutable. Cut a new release; do not re-run this one." >&2
+          err="$(mktemp)"
+          for ref_file in digest-*.json; do
+            arch=$(jq -r .arch "$ref_file")
+            archdigest=$(jq -r .digest "$ref_file")
+            if existing="$(skopeo inspect --authfile "$authfile" --format '{{.Digest}}' "docker://${IMAGE}:${TAG}-${arch}" 2>"$err")"; then
+              if [ "${existing}" != "${archdigest}" ]; then
+                echo "refusing: ${IMAGE}:${TAG}-${arch} already resolves to ${existing}; this build produced ${archdigest}" >&2
+                echo "A published version tag is immutable. Cut a new release; do not re-run this one." >&2
+                exit 1
+              fi
+            elif grep -qiE 'manifest unknown|not found|404' "$err"; then
+              echo "${TAG}-${arch}: no existing tag, first publish"
+            else
+              echo "could not determine the existing digest for ${IMAGE}:${TAG}-${arch}; refusing to guess" >&2
+              cat "$err" >&2
+              exit 1
+            fi
+          done
+          if existing="$(skopeo inspect --authfile "$authfile" --format '{{.Digest}}' "docker://${IMAGE}:${TAG}" 2>"$err")"; then
+            if [ "${existing}" != "${DIGEST}" ]; then
+              echo "refusing: ${IMAGE}:${TAG} already resolves to ${existing}; this build produced ${DIGEST}" >&2
+              echo "A published version tag is immutable. Cut a new release; do not re-run this one." >&2
+              exit 1
+            fi
+          elif grep -qiE 'manifest unknown|not found|404' "$err"; then
+            echo "${TAG}: no existing tag, first publish"
+          else
+            echo "could not determine the existing digest for ${IMAGE}:${TAG}; refusing to guess" >&2
+            cat "$err" >&2
             exit 1
           fi
+          rm -f "$err"
 
       # F9 for :main — it may only move forward. A re-run of an older main
-      # publish must not roll :main back to a superseded commit.
+      # publish must not roll :main back to a superseded commit. Fails
+      # closed: an unreadable :main, or a :main without a revision label,
+      # is a refusal — the operator can move it manually, but the guard
+      # never silently passes.
       - name: Refuse to move :main backwards
         if: github.event_name == 'push'
         env:
-          DIGEST: ${{ steps.manifest.outputs.digest }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
           [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
-          current="$(skopeo inspect --authfile "$authfile" --format '{{ index .Labels "org.opencontainers.image.revision" }}' "docker://${IMAGE}:main" 2>/dev/null || true)"
+          err="$(mktemp)"
+          if ! current="$(skopeo inspect --authfile "$authfile" --format '{{ index .Labels "org.opencontainers.image.revision" }}' "docker://${IMAGE}:main" 2>"$err")"; then
+            if grep -qiE 'manifest unknown|not found|404' "$err"; then
+              echo ":main has never been published; moving it now"
+              exit 0
+            fi
+            echo "could not read the current ${IMAGE}:main; refusing to guess" >&2
+            cat "$err" >&2
+            exit 1
+          fi
           if [ -z "${current}" ] || [ "${current}" = "<no value>" ]; then
-            echo ":main has no revision label yet; first publish"
-            exit 0
+            echo "refusing: ${IMAGE}:main exists but carries no revision label, so its age cannot be established" >&2
+            echo "Move :main manually if this is the intended direction, then re-run." >&2
+            exit 1
           fi
           if [ "${current}" = "${{ github.sha }}" ]; then
             echo "re-publishing the same commit; moving :main"
@@ -675,8 +693,9 @@ jobs:
             *) echo "refusing: :main is at ${current}, which is not contained in this run's ${{ github.sha }} (compare: ${status})" >&2; exit 1 ;;
           esac
 
-      # F8 completes here: the public tags move by server-side copy of an
-      # already-signed, already-attested digest.
+      # F8 completes here: every public tag moves by copying an already
+      # signed, already-attested digest, so no public tag ever points at
+      # unsigned or unverified bytes.
       - name: Move the public tags
         id: promote
         env:
@@ -692,6 +711,12 @@ jobs:
           tag="${TAG}"
           authfile="${XDG_RUNTIME_DIR:-$HOME/.config}/containers/auth.json"
           [ -f "$authfile" ] || authfile="$HOME/.config/containers/auth.json"
+          for ref_file in digest-*.json; do
+            arch=$(jq -r .arch "$ref_file")
+            archdigest=$(jq -r .digest "$ref_file")
+            skopeo copy --authfile "$authfile" \
+              "docker://${IMAGE}@${archdigest}" "docker://${IMAGE}:${tag}-${arch}"
+          done
           skopeo copy --all --authfile "$authfile" \
             "docker://${IMAGE}@${DIGEST}" "docker://${IMAGE}:${tag}"
 
