@@ -59,19 +59,25 @@ resolves to the per-arch digests that were signed and smoke-tested.
 
 ## Tested
 
-The procedure was exercised on the first release, `v0.1.0`, published
-2026-12-11. This is the first entry in the rollback record, and the shape every
-future release follows:
+The procedure was exercised on the first release, `v0.1.0`, cut 2026-12-11 and
+re-cut 2026-12-14 as a correction: the original build predated the
+security-remediation merges (#9, #10, #11) and its tag had fallen behind main.
+This is a correction, not a re-release — the version number is unchanged and
+the current release is the record every future release follows. The tag points
+at commit `e29fd3146b8fe0d3f4d610af2273f51d3f3054c9` (main at re-cut time):
 
 ```text
-ghcr.io/aknochow/trustee-ee:0.1.0     (multi-arch index)  sha256:d04327c88222de0220dff2422ca258ba4a449265f5d4cafc0a0f80537176bcc8
-  amd64  sha256:1e75a22dee084913a97b897bbc9552004cfb6d9ae43b913b050e2bbd7d779a08
-  arm64  sha256:e5106625c8fbe3b3a0793ab74e5124fd4e5961dbab6c3957c8fd6f5d196f9fa9
+ghcr.io/aknochow/trustee-ee:0.1.0     (multi-arch index)  sha256:080adc489d1b35370d484afb606bc2784825744552bf724a634e430a8baf6bbe
+  amd64  sha256:027d60a25a3d2cf37f25c5ba795974c7f2070b4aec2c1cee7c82427bf2992bf6
+  arm64  sha256:4c82154728ab108d3485f576ff98ceaae55ea7764e7a690fae14ae756aa791a9
 :latest                                same digest as :0.1.0
 ```
 
 Before `v0.1.0` there is nothing to roll back to, which is worth stating plainly
-rather than implying an older release exists.
+rather than implying an older release exists. The superseded 2026-12-11 build's
+digests remain pullable by digest (a digest is immutable) but no tag points at
+them; they are recorded on the remediation board rather than here, to keep this
+document a record of what is published, not of what was replaced.
 
 Verifying a specific digest with cosign, and confirming the index contains both
 architectures with `scripts/ee_manifest_arches.py`, are both exercised by the
