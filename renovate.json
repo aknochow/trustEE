@@ -138,6 +138,16 @@
         "github-tags"
       ],
       "groupName": "pinned tooling digests"
+    },
+    {
+      "description": "requirements.txt is the hash lock of requirements.in and must be regenerated, not edited: only the .in is managed (by the custom manager). The native pip-requirements manager is disabled for the lock so transitive versions only move on a deliberate relock. The builder's hash-locked file (.github/ee-builder-requirements.txt) stays managed - it has no .in, and CI's --require-hashes install verifies every edit.",
+      "matchManagers": [
+        "pip-requirements"
+      ],
+      "matchFileNames": [
+        "requirements.txt"
+      ],
+      "enabled": false
     }
   ]
 }
