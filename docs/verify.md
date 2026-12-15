@@ -12,6 +12,12 @@ v3 or newer (or other referrers-aware tooling) for `verify-attestation`.
 
 ## Signature
 
+> `0.1.0` under `ghcr.io/aknochow/trustee` is the post-rename restart of
+> the version line. Pre-rename v0.1.0–v0.1.2 artifacts live under
+> `ghcr.io/aknochow/trustee-ee` (until that package is removed) and must
+> be verified against that name — the two `0.1.0`s are different images,
+> and the signing identity alone does not tell you which one you hold.
+
 A release signature is bound to the tag that produced it:
 
 ```bash

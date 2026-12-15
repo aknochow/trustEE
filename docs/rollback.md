@@ -31,7 +31,10 @@ resolves to the per-arch digests that were signed and smoke-tested.
 
    In AAP this is the Execution Environment image field. A digest is immutable,
    so nothing can repoint it afterwards — which is the whole point of rolling
-   back to a digest instead of a tag.
+   back to a digest instead of a tag. Until the first release under
+   `ghcr.io/aknochow/trustee` is live, every `<previous-manifest-digest>` is
+   an old-package digest: use the `ghcr.io/aknochow/trustee-ee` name in the
+   reference below, and in the cosign verify (see the note under Tested).
 3. Verify the image is the one that was published, before running jobs with it:
 
    ```bash
