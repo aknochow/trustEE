@@ -26,7 +26,7 @@ resolves to the per-arch digests that were signed and smoke-tested.
 2. Point the execution environment at it by digest rather than by moving tag:
 
    ```text
-   ghcr.io/aknochow/trustee-ee@sha256:<previous-manifest-digest>
+   ghcr.io/aknochow/trustee@sha256:<previous-manifest-digest>
    ```
 
    In AAP this is the Execution Environment image field. A digest is immutable,
@@ -38,7 +38,7 @@ resolves to the per-arch digests that were signed and smoke-tested.
    cosign verify \
      --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.0" \
      --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-     ghcr.io/aknochow/trustee-ee@sha256:<previous-manifest-digest>
+     ghcr.io/aknochow/trustee@sha256:<previous-manifest-digest>
    ```
 
    A release digest was signed under the tag that produced it — `@refs/tags/vX.Y.Z`
@@ -60,6 +60,11 @@ resolves to the per-arch digests that were signed and smoke-tested.
    against the current cluster.
 
 ## Tested
+
+> Releases up to and including v0.1.2 were published under the original
+> package name `ghcr.io/aknochow/trustee-ee`, which remains pullable
+> (read-only archive) for rollback. Everything after the rename is
+> published as `ghcr.io/aknochow/trustee`.
 
 The procedure was exercised on the first release, `v0.1.0`, cut 2026-12-11 and
 re-cut 2026-12-14 as a correction: the original build predated the

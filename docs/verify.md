@@ -18,7 +18,7 @@ A release signature is bound to the tag that produced it:
 cosign verify \
   --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/aknochow/trustee-ee:0.1.0
+  ghcr.io/aknochow/trustee:0.1.0
 ```
 
 An image published from `main` is bound to the branch instead:
@@ -27,7 +27,7 @@ An image published from `main` is bound to the branch instead:
 cosign verify \
   --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/heads/main" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/aknochow/trustee-ee:main
+  ghcr.io/aknochow/trustee:main
 ```
 
 The identity matters as much as the signature: it is what distinguishes an image
@@ -47,7 +47,7 @@ cosign verify-attestation \
   --type spdxjson \
   --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.1" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/aknochow/trustee-ee:0.1.1
+  ghcr.io/aknochow/trustee:0.1.1
 ```
 
 The same SPDX documents are uploaded as build artifacts on every run. The
@@ -63,7 +63,7 @@ The check the pipeline runs is in the repository and can be run against any
 image:
 
 ```bash
-python3 scripts/ee_manifest_arches.py --image ghcr.io/aknochow/trustee-ee:0.1.0
+python3 scripts/ee_manifest_arches.py --image ghcr.io/aknochow/trustee:0.1.0
 ```
 
 It fails if an expected architecture is absent, and it inspects the digest rather
@@ -77,6 +77,6 @@ for user-owned private repositories) and says so in the run summary when it
 skips, so the two always agree:
 
 ```bash
-gh attestation verify oci://ghcr.io/aknochow/trustee-ee@sha256:<digest> \
+gh attestation verify oci://ghcr.io/aknochow/trustee@sha256:<digest> \
   --repo aknochow/trustEE
 ```

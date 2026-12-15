@@ -13,7 +13,7 @@
 ansible-builder build \
   --container-runtime podman \
   --squash all \
-  --tag trustee-ee:smoke \
+  --tag trustee:smoke \
   --context ./_context \
   --file execution-environment.yml
 ```
@@ -25,7 +25,7 @@ build adds.
 Then:
 
 ```bash
-python3 scripts/ee_smoke.py --image trustee-ee:smoke
+python3 scripts/ee_smoke.py --image trustee:smoke
 ```
 
 The smoke test reads its expectations from `requirements.in`,
@@ -58,9 +58,9 @@ Pass `--build-arg` to override the definition's ARGs, for example
 CI runs Trivy against the built image. To reproduce it:
 
 ```bash
-podman save --format docker-archive -o /tmp/trustee-ee.tar trustee-ee:smoke
+podman save --format docker-archive -o /tmp/trustee.tar trustee:smoke
 podman run --rm -v /tmp:/work -w /work docker.io/aquasec/trivy:latest \
-  image --input /work/trustee-ee.tar \
+  image --input /work/trustee.tar \
   --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
   --scanners vuln --ignorefile /work/.trivyignore.yaml
 ```

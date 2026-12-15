@@ -75,14 +75,14 @@ reasoning is in [`docs/design-decisions.md`](docs/design-decisions.md).
 
 ```bash
 # rolling — the highest non-prerelease release
-podman pull ghcr.io/aknochow/trustee-ee:latest
+podman pull ghcr.io/aknochow/trustee:latest
 
 # pinned — the most recently published release, per GitHub's /releases/latest
 # (:latest follows the HIGHEST version, so a backport can make these differ)
 version="$(curl -fsSL https://api.github.com/repos/aknochow/trustEE/releases/latest \
   -H 'Accept: application/vnd.github+json' | jq -r .tag_name | sed 's/^v//')"
 : "${version:?could not resolve the latest release — check network/API rate limits}"
-podman pull "ghcr.io/aknochow/trustee-ee:${version}"
+podman pull "ghcr.io/aknochow/trustee:${version}"
 ```
 
 Every tag is a multi-arch index for `linux/amd64` and `linux/arm64`. The
@@ -100,9 +100,9 @@ attestations are OCI 1.1 referrers and need cosign v3 or newer.
 
 ```bash
 ansible-builder build --container-runtime podman --squash all \
-  --tag trustee-ee:smoke --context ./_context --file execution-environment.yml
+  --tag trustee:smoke --context ./_context --file execution-environment.yml
 
-python3 scripts/ee_smoke.py --image trustee-ee:smoke
+python3 scripts/ee_smoke.py --image trustee:smoke
 ```
 
 [`docs/build.md`](docs/build.md) covers what `ansible-builder` generates and why
