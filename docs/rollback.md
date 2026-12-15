@@ -87,7 +87,9 @@ ghcr.io/aknochow/trustee:0.1.0       (multi-arch index)  sha256:1421811a41f5bd10
 :latest                                same digest as :0.1.0
 ```
 
-The procedure was exercised on the first release, `v0.1.0`, cut 2026-12-11 and
+The procedure was first exercised on the **pre-rename** release line,
+published under `ghcr.io/aknochow/trustee-ee` — a `v0.1.0` that is a
+different image from the restart recorded above, cut 2026-12-11 and
 re-cut 2026-12-14 as a correction: the original build predated the
 security-remediation merges (#9, #10, #11) and its tag had fallen behind main.
 This is a correction, not a re-release — the version number is unchanged and
