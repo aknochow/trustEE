@@ -31,11 +31,7 @@ resolves to the per-arch digests that were signed and smoke-tested.
 
    In AAP this is the Execution Environment image field. A digest is immutable,
    so nothing can repoint it afterwards — which is the whole point of rolling
-   back to a digest instead of a tag. Use the package name that matches the
-   release the digest came from: `ghcr.io/aknochow/trustee` for the restart
-   v0.1.0 onward; the pre-rename releases resolve under
-   `ghcr.io/aknochow/trustee-ee` until that package is removed (see the note
-   under Tested).
+   back to a digest instead of a tag.
 3. Verify the image is the one that was published, before running jobs with it:
 
    ```bash
@@ -65,20 +61,9 @@ resolves to the per-arch digests that were signed and smoke-tested.
 
 ## Tested
 
-> The rename to `ghcr.io/aknochow/trustee` restarts the version line at
-> v0.1.0: the release recorded below is a different image from the
-> pre-rename v0.1.0 recorded further below. Until the old
-> `ghcr.io/aknochow/trustee-ee` package is removed, the pre-rename digest
-> blocks remain valid, pullable rollback targets under the old name.
-> After the removal they are the historical record only, and usable
-> rollback targets begin with the v0.1.0 published as
-> `ghcr.io/aknochow/trustee`.
-
 `v0.1.0` (2026-12-15, tag at `88ce7186134ce4ebe9fadf2931c3dd5c52c5cba6`) is
-that first release: the version-line restart under the new name, with the
-same image definition the pre-rename releases carried. Its consumer
-verification commands were run live against the published tag (run
-49615534160):
+the first release of this package. Its consumer verification commands were
+run live against the published tag (run 49615534160):
 
 ```text
 ghcr.io/aknochow/trustee:0.1.0       (multi-arch index)  sha256:1421811a41f5bd10ecb71a56fca195ad8c36e13580f8f3e67e7649eecf36e072
@@ -87,54 +72,8 @@ ghcr.io/aknochow/trustee:0.1.0       (multi-arch index)  sha256:1421811a41f5bd10
 :latest                                same digest as :0.1.0
 ```
 
-The procedure was first exercised on the **pre-rename** release line,
-published under `ghcr.io/aknochow/trustee-ee` — a `v0.1.0` that is a
-different image from the restart recorded above, cut 2026-12-11 and
-re-cut 2026-12-14 as a correction: the original build predated the
-security-remediation merges (#9, #10, #11) and its tag had fallen behind main.
-This is a correction, not a re-release — the version number is unchanged and
-the current release is the record every future release follows. The tag points
-at commit `e29fd3146b8fe0d3f4d610af2273f51d3f3054c9` (main at re-cut time):
-
-```text
-ghcr.io/aknochow/trustee-ee:0.1.0     (multi-arch index)  sha256:080adc489d1b35370d484afb606bc2784825744552bf724a634e430a8baf6bbe
-  amd64  sha256:027d60a25a3d2cf37f25c5ba795974c7f2070b4aec2c1cee7c82427bf2992bf6
-  arm64  sha256:4c82154728ab108d3485f576ff98ceaae55ea7764e7a690fae14ae756aa791a9
-:latest                                same digest as :0.1.0
-```
-
-`v0.1.1` (2026-12-14, tag at `55a558fb6c4a9976553b3896007b0e00edd72b6d`) changed no
-image inputs — it is the same build definition after the CI hardening of #14, so
-its digests differ from v0.1.0's only through floating RPM resolution. It is also
-the release that exercised the ancestry check and `:latest` promotion live for
-the first time:
-
-```text
-ghcr.io/aknochow/trustee-ee:0.1.1     (multi-arch index)  sha256:5b66e47cce86bea9aa0dedb595cf033f4fedecec73078ca48adefe09a7c02068
-  amd64  sha256:1d03e8987c467f8a3d1d3d5424d592f095f5507b5c17b1e3110f4e275a027652
-  arm64  sha256:e173bce030933fd97bd590487e48b00be59e5a20a62ef7491103f5e2b87da31d
-:latest                                same digest as :0.1.1
-```
-
-`v0.1.2` (2026-12-15, tag at `72337fb73b0350ededf56abbc3640aeb8b41cbc4`) also changed
-no image inputs — it versions the signing-stack modernisation of #16 (OCI 1.1
-referrer attestations on the index, publish reordered so tags move only after
-signing, immutable release tags). First release published through the new
-pipeline; the consumer commands in docs/verify.md were verified live against
-this tag:
-
-```text
-ghcr.io/aknochow/trustee-ee:0.1.2     (multi-arch index)  sha256:5ff865cacc63ca984415a7d703e9c7b1c675b01b45cfadcc1c796b49b5d0316a
-  amd64  sha256:699ab9f378511255325c978851911bd2018b8d2ac078de9d0aeed99160425c13
-  arm64  sha256:5622395815d83cf4e71b660a2502e85da8e653d798136b1ef977266c893d6336
-:latest                                same digest as :0.1.2
-```
-
 Before `v0.1.0` there is nothing to roll back to, which is worth stating plainly
-rather than implying an older release exists. The superseded 2026-12-11 build's
-digests remain pullable by digest (a digest is immutable) but no tag points at
-them; they are recorded on the remediation board rather than here, to keep this
-document a record of what is published, not of what was replaced.
+rather than implying an older release exists.
 
 Verifying a specific digest with cosign, and confirming the index contains both
 architectures with `scripts/ee_manifest_arches.py`, are both exercised by the
