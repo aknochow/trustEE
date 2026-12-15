@@ -31,10 +31,11 @@ resolves to the per-arch digests that were signed and smoke-tested.
 
    In AAP this is the Execution Environment image field. A digest is immutable,
    so nothing can repoint it afterwards — which is the whole point of rolling
-   back to a digest instead of a tag. Until the first release under
-   `ghcr.io/aknochow/trustee` is live, every `<previous-manifest-digest>` is
-   an old-package digest: use the `ghcr.io/aknochow/trustee-ee` name in the
-   reference below, and in the cosign verify (see the note under Tested).
+   back to a digest instead of a tag. Use the package name that matches the
+   release the digest came from: `ghcr.io/aknochow/trustee` for the restart
+   v0.1.0 onward; the pre-rename releases resolve under
+   `ghcr.io/aknochow/trustee-ee` until that package is removed (see the note
+   under Tested).
 3. Verify the image is the one that was published, before running jobs with it:
 
    ```bash
@@ -65,13 +66,12 @@ resolves to the per-arch digests that were signed and smoke-tested.
 ## Tested
 
 > The rename to `ghcr.io/aknochow/trustee` restarts the version line at
-> v0.1.0: when that release is published, it is a different image from
-> the pre-rename v0.1.0 recorded below. Until the old
-> `ghcr.io/aknochow/trustee-ee` package is removed — which happens once
-> the first release under the new name is live and verified — the digest
-> blocks below remain valid, pullable rollback targets under the old
-> name. After the removal they are the historical record only, and
-> usable rollback targets begin with the first release published as
+> v0.1.0: the release recorded below is a different image from the
+> pre-rename v0.1.0 recorded further below. Until the old
+> `ghcr.io/aknochow/trustee-ee` package is removed, the pre-rename digest
+> blocks remain valid, pullable rollback targets under the old name.
+> After the removal they are the historical record only, and usable
+> rollback targets begin with the v0.1.0 published as
 > `ghcr.io/aknochow/trustee`.
 
 `v0.1.0` (2026-12-15, tag at `88ce7186134ce4ebe9fadf2931c3dd5c52c5cba6`) is
