@@ -88,6 +88,20 @@ ghcr.io/aknochow/trustee-ee:0.1.1     (multi-arch index)  sha256:5b66e47cce86bea
 :latest                                same digest as :0.1.1
 ```
 
+`v0.1.2` (2026-12-15, tag at `72337fb73b0350ededf56abbc3640aeb8b41cbc4`) also changed
+no image inputs — it versions the signing-stack modernisation of #16 (OCI 1.1
+referrer attestations on the index, publish reordered so tags move only after
+signing, immutable release tags). First release published through the new
+pipeline; the consumer commands in docs/verify.md were verified live against
+this tag:
+
+```text
+ghcr.io/aknochow/trustee-ee:0.1.2     (multi-arch index)  sha256:5ff865cacc63ca984415a7d703e9c7b1c675b01b45cfadcc1c796b49b5d0316a
+  amd64  sha256:699ab9f378511255325c978851911bd2018b8d2ac078de9d0aeed99160425c13
+  arm64  sha256:5622395815d83cf4e71b660a2502e85da8e653d798136b1ef977266c893d6336
+:latest                                same digest as :0.1.2
+```
+
 Before `v0.1.0` there is nothing to roll back to, which is worth stating plainly
 rather than implying an older release exists. The superseded 2026-12-11 build's
 digests remain pullable by digest (a digest is immutable) but no tag points at
