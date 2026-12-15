@@ -74,6 +74,19 @@ resolves to the per-arch digests that were signed and smoke-tested.
 > usable rollback targets begin with the first release published as
 > `ghcr.io/aknochow/trustee`.
 
+`v0.1.0` (2026-12-15, tag at `88ce7186134ce4ebe9fadf2931c3dd5c52c5cba6`) is
+that first release: the version-line restart under the new name, with the
+same image definition the pre-rename releases carried. Its consumer
+verification commands were run live against the published tag (run
+49615534160):
+
+```text
+ghcr.io/aknochow/trustee:0.1.0       (multi-arch index)  sha256:1421811a41f5bd10ecb71a56fca195ad8c36e13580f8f3e67e7649eecf36e072
+  amd64  sha256:8c1181b63111a6df70b2398a60ae0326d2c5c14dbcc8c5fe0498b2dab106a397
+  arm64  sha256:a49dac2d6baa4e5cbc7598cd9917333d2d46d7107199f2b831d1d06688081a10
+:latest                                same digest as :0.1.0
+```
+
 The procedure was exercised on the first release, `v0.1.0`, cut 2026-12-11 and
 re-cut 2026-12-14 as a correction: the original build predated the
 security-remediation merges (#9, #10, #11) and its tag had fallen behind main.
