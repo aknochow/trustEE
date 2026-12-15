@@ -74,18 +74,21 @@ reasoning is in [`docs/design-decisions.md`](docs/design-decisions.md).
 ## Use it
 
 ```bash
+# rolling — the highest non-prerelease release
 podman pull ghcr.io/aknochow/trustee-ee:latest
+
+# pinned — resolve the latest release, then pin that version (immutable by policy)
+version="$(curl -fsSL https://api.github.com/repos/aknochow/trustEE/releases/latest \
+  -H 'Accept: application/vnd.github+json' | jq -r .tag_name | sed 's/^v//')"
+podman pull "ghcr.io/aknochow/trustee-ee:${version}"
 ```
 
-| Tag | What it is |
-| --- | --- |
-| `:latest` | The highest non-prerelease release |
-| `:X.Y.Z` | A specific release |
-| `:main` | The current main branch, rebuilt on every change to the definition |
-| `:<tag>-amd64`, `:<tag>-arm64` | The per-architecture images the index points at |
-
-Each tag is a multi-arch index for `linux/amd64` and `linux/arm64`. The package is
-private, so pulling requires credentials.
+Every tag is a multi-arch index for `linux/amd64` and `linux/arm64`. The
+package is private, so pulling requires credentials. `:main` tracks the branch
+tip and moves on every change to the image definition — useful for following
+development, not for pinning. All tags — the per-architecture images, older
+releases, and the publish pipeline's internal `pending-` staging pointers —
+are listed on the [packages page](https://github.com/aknochow?tab=packages).
 
 **Verify before you run it.** [`docs/verify.md`](docs/verify.md) has the cosign
 and SBOM commands. Signatures verify under any current cosign; the SBOM
