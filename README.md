@@ -77,7 +77,8 @@ reasoning is in [`docs/design-decisions.md`](docs/design-decisions.md).
 # rolling — the highest non-prerelease release
 podman pull ghcr.io/aknochow/trustee-ee:latest
 
-# pinned — resolve the latest release, then pin that version (immutable by policy)
+# pinned — the most recently published release, per GitHub's /releases/latest
+# (:latest follows the HIGHEST version, so a backport can make these differ)
 version="$(curl -fsSL https://api.github.com/repos/aknochow/trustEE/releases/latest \
   -H 'Accept: application/vnd.github+json' | jq -r .tag_name | sed 's/^v//')"
 : "${version:?could not resolve the latest release — check network/API rate limits}"
