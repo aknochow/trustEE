@@ -122,13 +122,9 @@
       "allowedVersions": "<3.0.0"
     },
     {
-      "description": "Collection and Python pins land as reviewable PRs, one dependency family per PR.",
-      "matchDatasources": [
-        "galaxy-collection",
-        "pypi"
-      ],
-      "groupName": null,
-      "separateMultipleMajor": true
+      "description": "All dependency bumps land as ONE pull request per Renovate run - the review model is a single combined bump PR, not one PR per package. The lock-discipline rule (requirements.txt unmanaged) and the cosign v2 cap still apply within the group.",
+      "groupName": "dependencies",
+      "separateMultipleMajor": false
     },
     {
       "description": "Action and image digest updates are routine and safe to group.",
