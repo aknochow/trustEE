@@ -22,7 +22,7 @@ rather than duplicated here, so the image cannot drift from its own definition
 without the smoke test failing. Exits non-zero if any check fails.
 
 Usage:
-    python3 scripts/ee_smoke.py --image trustee-ee:smoke
+    python3 scripts/ee_smoke.py --image trustee:smoke
 """
 
 from __future__ import annotations
