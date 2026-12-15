@@ -62,9 +62,11 @@ resolves to the per-arch digests that were signed and smoke-tested.
 ## Tested
 
 > Releases up to and including v0.1.2 were published under the original
-> package name `ghcr.io/aknochow/trustee-ee`, which remains pullable
-> (read-only archive) for rollback. Everything after the rename is
-> published as `ghcr.io/aknochow/trustee`.
+> package name `ghcr.io/aknochow/trustee-ee`. That package was deleted
+> after the rename completed, so the digest blocks below are the
+> historical record of what those releases were — they are no longer
+> pullable. Usable rollback targets begin with the first release
+> published under `ghcr.io/aknochow/trustee`.
 
 The procedure was exercised on the first release, `v0.1.0`, cut 2026-12-11 and
 re-cut 2026-12-14 as a correction: the original build predated the
