@@ -45,9 +45,9 @@ its own:
 ```bash
 cosign verify-attestation \
   --type spdxjson \
-  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.1" \
+  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/aknochow/trustee:0.1.1
+  ghcr.io/aknochow/trustee:0.1.0
 ```
 
 The same SPDX documents are uploaded as build artifacts on every run. The
