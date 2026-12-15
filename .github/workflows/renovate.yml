@@ -1,0 +1,56 @@
+name: Renovate
+
+# Self-hosted Renovate: a pinned container image runs against this
+# repository on a schedule, authenticating with a PAT stored as a repo
+# secret. No third-party service reads or writes anything; the trust
+# boundary is this repository's own CI.
+#
+# Renovate updates its own image pin below: the custom regex manager in
+# renovate.json matches this line and proposes bumps as review-gated pull
+# requests, like every other dependency. The image is digest-pinned so a
+# scheduled run can never silently change what executes.
+#
+# Requires the RENOVATE_TOKEN repository secret: a FINE-GRAINED PAT
+# scoped to this repository only, with contents read/write,
+# pull-requests read/write, AND workflows read/write - the last is what
+# lets Renovate commit bumps to this file, since GitHub rejects
+# workflow-file updates from tokens without it. Do not use a classic
+# PAT - `repo` scope reaches every repository the owner can access, and
+# this secret grants enough to open pull requests. Renovate's PRs are
+# authored by the token's user and pass through the same scan and
+# review gates as any other pull request.
+
+on:
+  schedule:
+    # Daily at 06:30 UTC, offset from the ee.yml Monday rebuild at 06:00 so
+    # the two never compete for runners.
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: renovate
+  # Never overlap runs: two Renovates racing produces duplicate PRs.
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/renovatebot/renovate:45.38.0@sha256:a1ea1f30a26c3d3ae6fdfcaa1698d715a7c6edb11a20da25f72b29ad39475979
+    steps:
+      - name: Run Renovate
+        env:
+          RENOVATE_PLATFORM: github
+          RENOVATE_ENDPOINT: https://api.github.com/
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_REPOSITORIES: aknochow/trustEE
+          RENOVATE_AUTODISCOVER: "false"
+          # The repository config exists; skip the onboarding PR.
+          RENOVATE_ONBOARDING: "false"
+          # Cap how many PRs one run may open; grouping itself comes from
+          # packageRules in renovate.json.
+          RENOVATE_PR_HOURLY_LIMIT: "5"
+        run: renovate
