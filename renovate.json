@@ -85,6 +85,19 @@
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "anchore/syft",
       "versioningTemplate": "semver"
+    },
+    {
+      "description": "Renovate's own runner image, digest-pinned in the self-hosted workflow. Renovate updates this pin itself through the same review-gated pull requests as every other dependency; the digest keeps a scheduled run from silently changing what executes.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/renovate\\.yml$/"
+      ],
+      "matchStrings": [
+        "image: ghcr.io/renovatebot/renovate:(?<currentValue>[\\d.]+)@(?<currentDigest>sha256:[0-9a-f]+)"
+      ],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "ghcr.io/renovatebot/renovate",
+      "versioningTemplate": "semver"
     }
   ],
   "packageRules": [
