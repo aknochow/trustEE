@@ -61,14 +61,15 @@ resolves to the per-arch digests that were signed and smoke-tested.
 
 ## Tested
 
-> Releases up to and including v0.1.2 were published under the original
-> package name `ghcr.io/aknochow/trustee-ee`. That package is removed
-> once the first release under the new name is live, so the digest
-> blocks below are the historical record of what those releases were —
-> they are no longer pullable. The version line RESTARTED at v0.1.0 when
-> the image was renamed: the v0.1.0 published as
-> `ghcr.io/aknochow/trustee` is a different image from the pre-rename
-> v0.1.0 recorded below, and usable rollback targets begin with it.
+> The rename to `ghcr.io/aknochow/trustee` restarts the version line at
+> v0.1.0: when that release is published, it is a different image from
+> the pre-rename v0.1.0 recorded below. Until the old
+> `ghcr.io/aknochow/trustee-ee` package is removed — which happens once
+> the first release under the new name is live and verified — the digest
+> blocks below remain valid, pullable rollback targets under the old
+> name. After the removal they are the historical record only, and
+> usable rollback targets begin with the first release published as
+> `ghcr.io/aknochow/trustee`.
 
 The procedure was exercised on the first release, `v0.1.0`, cut 2026-12-11 and
 re-cut 2026-12-14 as a correction: the original build predated the
