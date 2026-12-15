@@ -45,17 +45,31 @@
       "datasourceTemplate": "pypi"
     },
     {
-      "description": "cosign version used to verify the base and sign the image. Kept on v2 deliberately: cosign v3 does not find Red Hat's signatures. The version is defined in both ee.yml and ee-publish.yml, so both files are matched; a bump that only reached one of them would leave the other pinned.",
+      "description": "cosign v3 that signs and attests this repository's images (COSIGN_VERSION). Runs current by design; no version cap. Defined in ee-publish.yml, the only workflow that signs; a bump here re-tests the whole publish path in CI.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ee-publish\\.yml$/"
+      ],
+      "matchStrings": [
+        "\\n  COSIGN_VERSION: (?<currentValue>v[\\d.]+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "sigstore/cosign",
+      "versioningTemplate": "semver"
+    },
+    {
+      "description": "cosign v2 that verifies the Red Hat base image only (BASE_COSIGN_VERSION). Distinguished from the signing cosign by depType cosign-base and capped below v3: cosign v3 cannot verify Red Hat's v2-format signatures against a pinned key (verified live 2026-12-14, see docs/design-decisions.md). Re-test on every base digest bump and drop this pin once Red Hat's format becomes v3-verifiable. Defined in both ee.yml and ee-publish.yml, so both files are matched; a bump that only reached one would leave the other pinned.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^\\.github/workflows/ee\\.yml$/",
         "/^\\.github/workflows/ee-publish\\.yml$/"
       ],
       "matchStrings": [
-        "COSIGN_VERSION: (?<currentValue>v[\\d.]+)"
+        "\\n  BASE_COSIGN_VERSION: (?<currentValue>v[\\d.]+)"
       ],
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "sigstore/cosign",
+      "depTypeTemplate": "cosign-base",
       "versioningTemplate": "semver"
     },
     {
@@ -85,12 +99,12 @@
       "enabled": false
     },
     {
-      "description": "cosign must stay on v2: v3 does not find Red Hat's images signatures and reports 'no matching signatures'. Allow 2.x bumps, never the major bump the design decision forbids.",
+      "description": "The base-verification cosign (depType cosign-base) must stay below v3.0.0: v3 cannot verify Red Hat's v2-format signatures against a pinned key. The signing cosign is the same package without this depType and is deliberately uncapped, so the two rules never collide.",
       "matchDatasources": [
         "github-releases"
       ],
-      "matchPackageNames": [
-        "sigstore/cosign"
+      "matchDepTypes": [
+        "cosign-base"
       ],
       "allowedVersions": "<3.0.0"
     },

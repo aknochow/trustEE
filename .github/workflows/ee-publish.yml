@@ -65,7 +65,22 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/aknochow/trustee-ee
-  COSIGN_VERSION: v2.5.3
+  # Signs and attests THIS repository's images. Keyless OIDC; both v2 and v3
+  # verify these signatures (checked live 2026-12-14), so consumers are not
+  # pinned to a major version for our artifacts.
+  COSIGN_VERSION: v3.1.6
+  # Verifies the RED HAT base image only, and exists as a separate version
+  # because the two consumers have incompatible requirements: Red Hat
+  # publishes v2-format simple-signing signatures, and cosign v3 cannot
+  # verify them against a pinned key — verified live against v3.1.6 on
+  # 2026-12-14: every registry-referrers mode and tlog/sct flag combination
+  # reports "no matching signatures exist" for a correctly signed base.
+  # This is not a pin out of inertia. Re-test on every base-image digest
+  # bump (and on every cosign major release) and remove this second install
+  # the moment Red Hat's signatures become v3-verifiable. Until then a
+  # single COSIGN_VERSION would force a choice between trusting the base
+  # check and being able to sign.
+  BASE_COSIGN_VERSION: v2.5.3
   SYFT_VERSION: v1.57.2
 
 jobs:
@@ -181,12 +196,22 @@ jobs:
           python3 -m pip install --user --require-hashes -r .github/ee-builder-requirements.txt
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # Installed BEFORE the v3 cosign below: cosign-installer prepends its
+      # install-dir to PATH, so whatever installs last wins a bare `cosign`
+      # invocation. v2 must never shadow v3; the base check calls it via
+      # BASE_COSIGN's explicit path instead. runner.temp rather than
+      # /usr/local because the installer cannot sudo into /usr/local with
+      # use-sudo: false.
+      - name: Install base-verification cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: ${{ env.BASE_COSIGN_VERSION }}
+          install-dir: ${{ runner.temp }}/cosign-v2
+          use-sudo: false
+
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
         with:
-          # cosign v3 does not find Red Hat's signatures and reports
-          # "no matching signatures", which would make a valid base look
-          # unsigned. Pinned to v2 deliberately; see scripts/ee_verify_base.sh.
           cosign-release: ${{ env.COSIGN_VERSION }}
 
       - name: Install syft
@@ -208,6 +233,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Verify the base image signature
+        env:
+          BASE_COSIGN: ${{ runner.temp }}/cosign-v2/cosign
         run: scripts/ee_verify_base.sh
 
       - name: Build the image
@@ -277,14 +304,20 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | podman login --username "$GHCR_USER" --password-stdin ghcr.io
           printf '%s' "$GHCR_TOKEN" | cosign login ghcr.io --username "$GHCR_USER" --password-stdin
 
-      - name: Push architecture image
+      - name: Push the built image to a pending tag
         id: push
         env:
           ARCH: ${{ matrix.arch }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
-          ref="${IMAGE}:${TAG}-${ARCH}"
+          # F8: the public per-arch tag moves only after the image has been
+          # smoke-tested from the registry, signed, SBOM-attested and
+          # provenance-attested. Until then the bytes live under a staging
+          # tag that is per-tag deterministic: every run overwrites its own
+          # staging pointer and no consumer-facing tag ever points at an
+          # unsigned or unverified image.
+          ref="${IMAGE}:pending-${TAG}-${ARCH}"
           podman tag trustee-ee:smoke "$ref"
           podman push --digestfile "$RUNNER_TEMP/digest" "$ref"
           printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
@@ -330,6 +363,14 @@ jobs:
       - name: Attest SBOM
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
+          # OCI 1.1 referrers, so `cosign verify-attestation` v3 and other
+          # referrer-aware tooling can read the attestation. The legacy
+          # cosign tag store is invisible to verify-attestation v3, which
+          # made the documented consumer command fail even though the
+          # attestation existed (finding 6). Note cosign v2 cannot read
+          # this format at all; docs/verify.md scopes the version claim
+          # accordingly.
+          COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
         run: cosign attest --yes --predicate sbom.spdx.json --type spdxjson "${IMAGE}@${DIGEST}" >/dev/null
 
       # SLSA build provenance: attests how the image was built, not just what
@@ -379,13 +420,14 @@ jobs:
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
           ARCH: ${{ matrix.arch }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           {
-            echo "### Published \`${IMAGE}:main-${ARCH}\`"
+            echo "### Published \`${IMAGE}:${TAG}-${ARCH}\`"
             echo
             echo "\`${IMAGE}@${DIGEST}\`"
             echo
-            echo "Signed and verified with cosign; SBOM attested; build provenance attested when the repository is public."
+            echo "Signed and verified with cosign; SBOM attested as an OCI referrer; build provenance attested when the repository is public."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The index is what consumers pull. It is assembled from the two digests that
@@ -450,28 +492,57 @@ jobs:
           pattern: digest-*
           merge-multiple: true
 
+      # F6: the index is the artefact consumers pull, so its SBOM
+      # attestations must hang off the index digest, reachable by
+      # resolving the tag. syft has no multi-arch or merge capability at
+      # the pinned version, so both per-architecture SBOMs are attached to
+      # the index; a consumer verifying the tag gets the complete picture.
+      - name: Download the SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: sbom-*
+          merge-multiple: false
+
+      # The guards and tag moves below rest on skopeo. It ships on the
+      # runner image, but that is an environment assumption, not something
+      # this repository controls — and every other tool the pipeline
+      # depends on is installed explicitly. Fail closed before the guards
+      # run rather than mid-publish.
+      - name: Verify skopeo is available
+        run: |
+          set -euo pipefail
+          skopeo --version
+
       - name: Log in to GHCR
         env:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s' "$GHCR_TOKEN" | podman login --username "$GHCR_USER" --password-stdin ghcr.io
+          # The authfile is pinned to a path this workflow controls, so the
+          # skopeo steps below never depend on the runner's XDG_RUNTIME_DIR
+          # matching wherever podman would write credentials by default.
+          # REGISTRY_AUTH_FILE is exported for the whole job, so every
+          # podman invocation — manifest add, manifest push, and the podman
+          # subprocess inside scripts/ee_manifest_arches.py — reads the
+          # same credentials without needing an --authfile flag each.
+          printf '%s' "$GHCR_TOKEN" | podman login --authfile "$RUNNER_TEMP/ghcr-auth.json" --username "$GHCR_USER" --password-stdin ghcr.io
+          printf 'REGISTRY_AUTH_FILE=%s\n' "$RUNNER_TEMP/ghcr-auth.json" >> "$GITHUB_ENV"
           printf '%s' "$GHCR_TOKEN" | cosign login ghcr.io --username "$GHCR_USER" --password-stdin
 
-      - name: Create and push the manifest
+      - name: Create and push the index to a pending tag
         id: manifest
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-          EVENT: ${{ github.event_name }}
-          PRERELEASE: ${{ github.event.release.prerelease }}
-          # `gh release list` (see the :latest promotion test below) needs a
-          # token; contents: read above is sufficient for listing releases.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="${TAG}"
-          podman manifest rm "${IMAGE}:${tag}" >/dev/null 2>&1 || true
-          podman manifest create "${IMAGE}:${tag}"
+          # F8: like the per-arch legs, the public index tag moves only
+          # after verification and signing. The manifest is pushed to a
+          # staging tag first; the digest it resolves to is what gets
+          # checked, signed and attested before the public tags move.
+          ref="${IMAGE}:pending-${tag}"
+          podman manifest rm "${ref}" >/dev/null 2>&1 || true
+          podman manifest create "${ref}"
           # The architecture list comes from the digests that were published, not
           # from a hardcoded pair, so adding an architecture later does not
           # silently drop it from the index. The expected set is asserted
@@ -485,15 +556,233 @@ jobs:
               exit 1
             fi
             echo "adding $arch -> $digest"
-            podman manifest add "${IMAGE}:${tag}" "docker://${IMAGE}@${digest}"
+            podman manifest add "${ref}" "docker://${IMAGE}@${digest}"
           done
           podman manifest push --all \
             --digestfile "$RUNNER_TEMP/manifest-digest" \
-            "${IMAGE}:${tag}" "docker://${IMAGE}:${tag}"
+            "${ref}" "docker://${ref}"
+          printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/manifest-digest")" >> "$GITHUB_OUTPUT"
+
+      # Creating an index is not the same as creating a useful one, and
+      # `podman manifest inspect <name:tag>` reads the LOCAL manifest list just
+      # built — so verifying by tag would check our intent rather than the
+      # registry. A digest is not in local storage, so this forces a remote read
+      # of exactly what was pushed.
+      - name: Verify the manifest contains both architectures
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: python3 scripts/ee_manifest_arches.py --image "${IMAGE}@${DIGEST}"
+
+      - name: Sign the manifest
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}" >/dev/null
+
+      - name: Verify the manifest signature
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: |
+          cosign verify \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${IMAGE}@${DIGEST}" >/dev/null
+
+      # F6: attach both per-architecture SBOMs to the index digest as OCI
+      # 1.1 referrers, so the consumer command in docs/verify.md — which
+      # resolves the tag to this digest — actually finds them. Attesting
+      # only the per-arch digests left the index with nothing, and the
+      # legacy tag-store layout left even those unreadable to
+      # verify-attestation.
+      - name: Attest the SBOMs to the index
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+          COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
+        run: |
+          set -euo pipefail
+          # Derived from the artifacts like the manifest assembly above, so
+          # a new architecture cannot be silently missing its attestation.
+          shopt -s nullglob
+          sboms=(sbom-*/sbom.spdx.json)
+          if [ ${#sboms[@]} -eq 0 ]; then
+            echo "no SBOM artifacts found; refusing to publish an index without attestations" >&2
+            exit 1
+          fi
+          for sbom in "${sboms[@]}"; do
+            echo "attesting ${sbom}"
+            cosign attest --yes --predicate "$sbom" --type spdxjson "${IMAGE}@${DIGEST}" >/dev/null
+          done
+
+      # The consumer-facing claim, exercised by the pipeline itself: the
+      # documented command in docs/verify.md must succeed against the
+      # published index. Without this a maintainer would never notice the
+      # consumer path failing (finding 6's original trap). The referrers
+      # mode is set explicitly to match the attest steps, so the gate and
+      # the writer can never drift apart on read behaviour.
+      - name: Verify the SBOM attestations as a consumer would
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+          COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
+        run: |
+          # The identity is read from the ambient GITHUB_REF/GITHUB_REPOSITORY
+          # runner variables rather than interpolated into the script: a
+          # template expansion inside a run: block is shell source, and this
+          # file does not splice ref names into shell source anywhere else
+          # either.
+          cosign verify-attestation --type spdxjson \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ee-publish.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${IMAGE}@${DIGEST}" >/dev/null
+
+      # F9: a published version tag is immutable. The build is not
+      # reproducible (the base image and Python lock are pinned; the RPM
+      # install is not), so a re-run can produce different bytes. That must
+      # fail loudly instead of silently making a version tag serve new
+      # content under an old signature. All public tags — per-arch, the
+      # index, and :latest — move in ONE step after ALL of these guards,
+      # so no consumer-facing tag can move on a partial pass.
+      #
+      # Every guard below fails CLOSED. "Tag does not exist" is only
+      # accepted after THREE consecutive inspections that each fail with
+      # the registry's not-found signature — a transient error cannot
+      # masquerade as absence, and any lookup failure with different text
+      # is a refusal, never a silent pass. This mirrors the bounded-retry
+      # pattern in scripts/ee_verify_base.sh.
+      - name: Refuse to rewrite a published release tag
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: |
+          set -euo pipefail
+          authfile="${RUNNER_TEMP}/ghcr-auth.json"
+          err="$(mktemp)"
+          check_tag() {
+            # Sets "absent" or "resolved:<digest>"; exits 1 on any
+            # inconclusive lookup.
+            local tag="$1" want="$2" attempt=0 resolved=""
+            while [ "$attempt" -lt 3 ]; do
+              attempt=$((attempt + 1))
+              if existing="$(skopeo inspect --authfile "$authfile" --format '{{.Digest}}' "docker://${IMAGE}:${tag}" 2>"$err")"; then
+                resolved="$existing"
+                break
+              fi
+              if grep -qiE 'manifest unknown|not found|404' "$err"; then
+                sleep 5
+                continue
+              fi
+              echo "could not determine the existing digest for ${IMAGE}:${tag}; refusing to guess" >&2
+              cat "$err" >&2
+              exit 1
+            done
+            if [ -n "$resolved" ]; then
+              if [ "$resolved" != "$want" ]; then
+                echo "refusing: ${IMAGE}:${tag} already resolves to ${resolved}; this build produced ${want}" >&2
+                echo "A published version tag is immutable. Cut a new release; do not re-run this one." >&2
+                exit 1
+              fi
+              echo "${tag}: already at the digest this build produced"
+            else
+              echo "${tag}: confirmed absent on ${attempt} lookups, first publish"
+            fi
+          }
+          for ref_file in digest-*.json; do
+            check_tag "${TAG}-$(jq -r .arch "$ref_file")" "$(jq -r .digest "$ref_file")"
+          done
+          check_tag "${TAG}" "${DIGEST}"
+          rm -f "$err"
+
+      # F9 for :main — it may only move forward. A re-run of an older main
+      # publish must not roll :main back to a superseded commit. Fails
+      # closed: an unreadable :main, or a :main without a revision label,
+      # is a refusal — the operator can move it manually, but the guard
+      # never silently passes. The label is read from the :main-amd64
+      # single-arch manifest rather than the index, so the check does not
+      # depend on skopeo's index-to-config resolution semantics; both
+      # carry the same TRUSTEE_REVISION.
+      - name: Refuse to move :main backwards
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          authfile="${RUNNER_TEMP}/ghcr-auth.json"
+          err="$(mktemp)"
+          current=""
+          found=false
+          attempt=0
+          while [ "$attempt" -lt 3 ]; do
+            attempt=$((attempt + 1))
+            if current="$(skopeo inspect --authfile "$authfile" --format '{{ index .Labels "org.opencontainers.image.revision" }}' "docker://${IMAGE}:main-amd64" 2>"$err")"; then
+              found=true
+              break
+            fi
+            if grep -qiE 'manifest unknown|not found|404' "$err"; then
+              sleep 5
+              continue
+            fi
+            echo "could not read the current ${IMAGE}:main-amd64; refusing to guess" >&2
+            cat "$err" >&2
+            exit 1
+          done
+          rm -f "$err"
+          if [ "$found" = false ]; then
+            echo ":main has never been published; moving it now"
+            exit 0
+          fi
+          # An existing image with no revision label is NOT a first publish:
+          # a missing map key renders as empty output with a successful
+          # inspect, so the label check comes after the existence check.
+          if [ -z "${current}" ] || [ "${current}" = "<no value>" ]; then
+            echo "refusing: ${IMAGE}:main-amd64 exists but carries no revision label, so its age cannot be established" >&2
+            echo "Move :main manually if this is the intended direction, then re-run." >&2
+            exit 1
+          fi
+          # The label comes from the existing registry state, which this
+          # guard exists to distrust; validate its shape before it reaches
+          # a command line. A revision label is always a full commit SHA.
+          if ! printf '%s' "${current}" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "refusing: ${IMAGE}:main-amd64 carries an unexpected revision label: ${current}" >&2
+            exit 1
+          fi
+          if [ "${current}" = "${{ github.sha }}" ]; then
+            echo "re-publishing the same commit; moving :main"
+            exit 0
+          fi
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${current}...${{ github.sha }}" --jq .status)"
+          case "$status" in
+            ahead|identical) echo "${{ github.sha }} is ahead of ${current}; moving :main" ;;
+            *) echo "refusing: :main is at ${current}, which is not contained in this run's ${{ github.sha }} (compare: ${status})" >&2; exit 1 ;;
+          esac
+
+      # F8 completes here: every public tag moves by copying an already
+      # signed, already-attested digest, so no public tag ever points at
+      # unsigned or unverified bytes.
+      - name: Move the public tags
+        id: promote
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          EVENT: ${{ github.event_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          # `gh release list` (see the :latest promotion test below) needs a
+          # token; contents: read above is sufficient for listing releases.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: |
+          set -euo pipefail
+          tag="${TAG}"
+          authfile="${RUNNER_TEMP}/ghcr-auth.json"
+          for ref_file in digest-*.json; do
+            arch=$(jq -r .arch "$ref_file")
+            archdigest=$(jq -r .digest "$ref_file")
+            skopeo copy --authfile "$authfile" \
+              "docker://${IMAGE}@${archdigest}" "docker://${IMAGE}:${tag}-${arch}"
+          done
+          skopeo copy --all --authfile "$authfile" \
+            "docker://${IMAGE}@${DIGEST}" "docker://${IMAGE}:${tag}"
 
           # :latest follows releases, not every main build, and never a
-          # pre-release. It points at the same digest, so the signature applied
-          # below covers it too.
+          # pre-release. It points at the same digest, so the signature and
+          # attestations above cover it too.
           # :latest follows the NEWEST release, not the most recently published
           # one. Without this, a backport such as v0.1.1 published after v0.2.0
           # would move :latest backwards.
@@ -523,52 +812,44 @@ jobs:
               | head -1 || true)"
             if [ "${highest}" = "v${tag}" ]; then
               echo "promoting ${tag} to :latest (highest release)"
-              podman manifest push --all "${IMAGE}:${tag}" "docker://${IMAGE}:latest"
+              skopeo copy --all --authfile "$authfile" \
+                "docker://${IMAGE}@${DIGEST}" "docker://${IMAGE}:latest"
+              printf 'promoted=true\n' >> "$GITHUB_OUTPUT"
             else
               echo "${tag} is not the highest release (${highest:-none found}); leaving :latest alone"
+              printf 'promoted=false\n' >> "$GITHUB_OUTPUT"
             fi
+          else
+            printf 'promoted=false\n' >> "$GITHUB_OUTPUT"
           fi
 
-          printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/manifest-digest")" >> "$GITHUB_OUTPUT"
-
-      # Creating an index is not the same as creating a useful one, and
-      # `podman manifest inspect <name:tag>` reads the LOCAL manifest list just
-      # built — so verifying by tag would check our intent rather than the
-      # registry. A digest is not in local storage, so this forces a remote read
-      # of exactly what was pushed.
-      - name: Verify the manifest contains both architectures
+      # The digest-path verification above proves the attestations exist;
+      # this proves the consumer's actual path — tag resolution — works
+      # after the tag move, so a stale or unmoved tag cannot pass while a
+      # consumer following docs/verify.md fails.
+      - name: Verify the consumer path via the published tag
         env:
-          DIGEST: ${{ steps.manifest.outputs.digest }}
-        run: python3 scripts/ee_manifest_arches.py --image "${IMAGE}@${DIGEST}"
-
-      - name: Sign the manifest
-        env:
-          DIGEST: ${{ steps.manifest.outputs.digest }}
-        run: cosign sign --yes "${IMAGE}@${DIGEST}" >/dev/null
-
-      - name: Verify the manifest signature
-        env:
-          DIGEST: ${{ steps.manifest.outputs.digest }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          COSIGN_REGISTRY_REFERRERS_MODE: oci-1-1
         run: |
-          cosign verify \
-            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ee-publish.yml@${{ github.ref }}" \
+          cosign verify-attestation --type spdxjson \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ee-publish.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            "${IMAGE}@${DIGEST}" >/dev/null
+            "${IMAGE}:${TAG}" >/dev/null
 
       - name: Record the manifest digest
         env:
           DIGEST: ${{ steps.manifest.outputs.digest }}
           TAG: ${{ steps.tag.outputs.tag }}
-          EVENT: ${{ github.event_name }}
-          PRERELEASE: ${{ github.event.release.prerelease }}
+          PROMOTED: ${{ steps.promote.outputs.promoted }}
         run: |
           {
             echo "### Published \`${IMAGE}:${TAG}\`"
             echo
             echo "\`${IMAGE}@${DIGEST}\`"
             echo
-            echo "Index verified to contain amd64 and arm64; signed and verified."
-            if [ "${EVENT}" = "release" ] && [ "${PRERELEASE}" != "true" ]; then
+            echo "Index verified to contain amd64 and arm64; signed and verified; SBOMs attested to the index and verified the way a consumer would."
+            if [ "${PROMOTED}" = "true" ]; then
               echo
               echo "\`:latest\` moved to this digest."
             fi

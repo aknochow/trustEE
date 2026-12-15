@@ -88,8 +88,8 @@ Each tag is a multi-arch index for `linux/amd64` and `linux/arm64`. The package 
 private, so pulling requires credentials.
 
 **Verify before you run it.** [`docs/verify.md`](docs/verify.md) has the cosign
-and SBOM commands; use cosign v2, since v3 reports `no matching signatures` for
-these images even when they are correctly signed.
+and SBOM commands. Signatures verify under any current cosign; the SBOM
+attestations are OCI 1.1 referrers and need cosign v3 or newer.
 
 ## Build it
 

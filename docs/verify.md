@@ -3,12 +3,12 @@
 Every published image is signed, and its SBOM is attested. Two of those claims
 can be checked without trusting this repository's word for it.
 
-## Use cosign v2
+## Which cosign version
 
-All commands here assume **cosign v2**. cosign v3 does not read the signature
-location these images use and reports `no matching signatures`, which makes a
-correctly signed image look unsigned. If you see that error, check the version
-before assuming the image is bad.
+Signatures verify under both cosign v2 and v3 (checked live against v2.5.3
+and v3.1.6). The SBOM attestations are published as OCI 1.1 referrers, which
+cosign v2 cannot read — v2.5.3 only sees the legacy tag store. Use cosign
+v3 or newer (or other referrers-aware tooling) for `verify-attestation`.
 
 ## Signature
 
@@ -38,17 +38,23 @@ moved; a digest cannot.
 
 ## What is in the image
 
-The SBOM is attached as an attestation:
+The SBOM is attached as attestations. The index — what a tag resolves to —
+carries both per-architecture SBOMs, and each per-architecture image carries
+its own:
 
 ```bash
 cosign verify-attestation \
   --type spdxjson \
-  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.0" \
+  --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.1" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/aknochow/trustee-ee:0.1.0
+  ghcr.io/aknochow/trustee-ee:0.1.1
 ```
 
-The same SPDX document is uploaded as a build artifact on every run.
+The same SPDX documents are uploaded as build artifacts on every run. The
+publish workflow runs this verification against the published digest *and*
+against the published tag, after the tags move, so neither the attestation nor
+the tag-resolution path can silently rot. The command requires cosign v3 or
+newer: the attestations are OCI 1.1 referrers, which v2 cannot read.
 
 ## Both architectures are really there
 
@@ -65,14 +71,12 @@ than a local copy, so it reflects what the registry serves.
 
 ## Build provenance
 
-SLSA build provenance is attested on every publish **once this repository is
-public**; GitHub refuses to persist attestations for private repositories owned
-by a user account. When it is available:
+SLSA build provenance is attested on every publish. The workflow gates the
+step on the repository being public (GitHub refuses to persist attestations
+for user-owned private repositories) and says so in the run summary when it
+skips, so the two always agree:
 
 ```bash
 gh attestation verify oci://ghcr.io/aknochow/trustee-ee@sha256:<digest> \
   --repo aknochow/trustEE
 ```
-
-A private build is signed and SBOM-attested but not provenance-attested. The
-publish run states which of those applied rather than leaving it to inference.

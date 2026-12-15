@@ -113,26 +113,38 @@ version-agnostic and moves the skew decision to whoever knows the cluster.
 equivalent. Then it belongs in a build variant with its own vulnerability
 scope, not in the baseline.
 
-## cosign stays on v2, because v3 cannot see Red Hat's signatures
+## Two cosign versions: v3 signs, v2 verifies Red Hat's base
 
-**Decision:** pin cosign v2.5.3 for base verification and for signing and
-verifying the published image.
+**Decision:** sign and attest this repository's images with cosign v3 (v3.1.6
+at the time of the decision); verify the Red Hat base image with a separate
+cosign v2.5.3, installed as `BASE_COSIGN` alongside it.
 
-**Why:** this is not a preference, it is an observed behaviour. Against the
-same digest of the same base image, cosign v2.5.3 reports the signatures and
-verifies them against Red Hat's key, while cosign v3.1.6 reports
-`no matching signatures exist`. A v3 verifier therefore makes a correctly
-signed base look unsigned, and the obvious response — turn the check off — is
-the wrong one.
+**Why:** the two consumers have incompatible requirements, and coupling them
+under one version (the previous state) was its own finding. For this
+repository's own artifacts, v2 and v3 verify signatures identically (checked
+live 2026-12-14 against v2.5.3 and v3.1.6), so signing on v3 costs nothing and
+follows the project standard of running current tooling. For the base image,
+Red Hat publishes v2-format simple-signing signatures, and cosign v3 cannot
+verify them against a pinned public key — verified live against v3.1.6: every
+registry-referrers mode (`legacy`, `oci-1-1`) and every tlog/sct flag
+combination reports `no matching signatures exist` for a correctly signed
+base. v3 `download signature` can still fetch them, so this is a verification
+semantics gap, not a storage lookup one.
 
-`scripts/ee_verify_base.sh` refuses to run on anything other than v2 and says
-why, so the failure mode is a clear message rather than a confusing "unsigned
-base" error. The same command in the README verifies a published image, so
-consumers hit the same behaviour.
+**Not a pin out of inertia:** re-test on every base-image digest bump and
+every cosign major release, and drop the second install the moment Red Hat's
+signature format becomes v3-verifiable. Until then a single version forces a
+choice between trusting the base check and being able to sign with current
+tooling.
 
-**Would change if:** cosign v3 gains support for the signature location these
-images use. Then bump the pin in the workflow, drop the version guard, and
-re-verify both the base and a published image before merging.
+`scripts/ee_verify_base.sh` refuses to run its check on anything other than
+v2 and says why, so a misconfigured job fails with a clear message rather
+than a confusing "unsigned" verdict.
+
+**Would change if:** cosign v3 gains support for verifying Red Hat's
+v2-format signatures against a pinned key. Then drop the `BASE_COSIGN_VERSION`
+install and the version guard in `ee_verify_base.sh`, and re-verify both the
+base image and a published image before merging.
 
 ## aiobotocore is deliberately not installed
 
