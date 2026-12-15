@@ -26,19 +26,22 @@ resolves to the per-arch digests that were signed and smoke-tested.
 2. Point the execution environment at it by digest rather than by moving tag:
 
    ```text
-   ghcr.io/aknochow/trustee-ee@sha256:<previous-manifest-digest>
+   ghcr.io/aknochow/trustee@sha256:<previous-manifest-digest>
    ```
 
    In AAP this is the Execution Environment image field. A digest is immutable,
    so nothing can repoint it afterwards — which is the whole point of rolling
-   back to a digest instead of a tag.
+   back to a digest instead of a tag. Until the first release under
+   `ghcr.io/aknochow/trustee` is live, every `<previous-manifest-digest>` is
+   an old-package digest: use the `ghcr.io/aknochow/trustee-ee` name in the
+   reference below, and in the cosign verify (see the note under Tested).
 3. Verify the image is the one that was published, before running jobs with it:
 
    ```bash
    cosign verify \
      --certificate-identity "https://github.com/aknochow/trustEE/.github/workflows/ee-publish.yml@refs/tags/v0.1.0" \
      --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-     ghcr.io/aknochow/trustee-ee@sha256:<previous-manifest-digest>
+     ghcr.io/aknochow/trustee@sha256:<previous-manifest-digest>
    ```
 
    A release digest was signed under the tag that produced it — `@refs/tags/vX.Y.Z`
@@ -60,6 +63,16 @@ resolves to the per-arch digests that were signed and smoke-tested.
    against the current cluster.
 
 ## Tested
+
+> The rename to `ghcr.io/aknochow/trustee` restarts the version line at
+> v0.1.0: when that release is published, it is a different image from
+> the pre-rename v0.1.0 recorded below. Until the old
+> `ghcr.io/aknochow/trustee-ee` package is removed — which happens once
+> the first release under the new name is live and verified — the digest
+> blocks below remain valid, pullable rollback targets under the old
+> name. After the removal they are the historical record only, and
+> usable rollback targets begin with the first release published as
+> `ghcr.io/aknochow/trustee`.
 
 The procedure was exercised on the first release, `v0.1.0`, cut 2026-12-11 and
 re-cut 2026-12-14 as a correction: the original build predated the

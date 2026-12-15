@@ -29,7 +29,7 @@
 #
 # Build:
 #   ansible-builder build --container-runtime podman --squash all \
-#     --tag trustee-ee:smoke --context ./_context --file execution-environment.yml
+#     --tag trustee:smoke --context ./_context --file execution-environment.yml
 #
 # --squash all is required: the Hummingbird base is ~32 filesystem layers and
 # Podman with metacopy=on cannot mount that stack plus the layers this build

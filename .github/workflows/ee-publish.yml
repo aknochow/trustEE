@@ -64,7 +64,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/aknochow/trustee-ee
+  IMAGE: ghcr.io/aknochow/trustee
   # Signs and attests THIS repository's images. Keyless OIDC; both v2 and v3
   # verify these signatures (checked live 2026-12-14), so consumers are not
   # pinned to a major version for our artifacts.
@@ -250,7 +250,7 @@ jobs:
             ansible-builder build \
               --container-runtime podman \
               --squash all \
-              --tag trustee-ee:smoke \
+              --tag trustee:smoke \
               --context "$RUNNER_TEMP/ee-context" \
               --file execution-environment.yml \
               --extra-build-cli-args "--platform linux/${{ matrix.arch }} --build-arg TRUSTEE_VERSION=${TAG} --build-arg TRUSTEE_REVISION=${{ github.sha }}"
@@ -258,15 +258,15 @@ jobs:
           build || { echo "build failed, retrying once in case this is a registry hiccup"; sleep 15; build; }
 
       - name: Smoke test
-        run: python3 scripts/ee_smoke.py --image trustee-ee:smoke
+        run: python3 scripts/ee_smoke.py --image trustee:smoke
 
       - name: Save image archive
-        run: podman save --format docker-archive -o "$RUNNER_TEMP/trustee-ee.tar" trustee-ee:smoke
+        run: podman save --format docker-archive -o "$RUNNER_TEMP/trustee.tar" trustee:smoke
 
       - name: Report vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
-          input: ${{ runner.temp }}/trustee-ee.tar
+          input: ${{ runner.temp }}/trustee.tar
           format: table
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           exit-code: "0"
@@ -275,7 +275,7 @@ jobs:
       - name: Fail on fixable high and critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
-          input: ${{ runner.temp }}/trustee-ee.tar
+          input: ${{ runner.temp }}/trustee.tar
           format: table
           severity: HIGH,CRITICAL
           exit-code: "1"
@@ -283,7 +283,7 @@ jobs:
           trivyignores: .trivyignore.yaml
 
       - name: Generate SBOM
-        run: syft "docker-archive:${RUNNER_TEMP}/trustee-ee.tar" -o spdx-json=sbom.spdx.json
+        run: syft "docker-archive:${RUNNER_TEMP}/trustee.tar" -o spdx-json=sbom.spdx.json
 
       - name: Upload SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -318,7 +318,7 @@ jobs:
           # staging pointer and no consumer-facing tag ever points at an
           # unsigned or unverified image.
           ref="${IMAGE}:pending-${TAG}-${ARCH}"
-          podman tag trustee-ee:smoke "$ref"
+          podman tag trustee:smoke "$ref"
           podman push --digestfile "$RUNNER_TEMP/digest" "$ref"
           printf 'digest=%s\n' "$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
 
