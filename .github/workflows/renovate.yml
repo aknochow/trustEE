@@ -12,13 +12,15 @@ name: Renovate
 #
 # Requires the RENOVATE_TOKEN repository secret: a FINE-GRAINED PAT
 # scoped to this repository only, with contents read/write,
-# pull-requests read/write, AND workflows read/write - the last is what
-# lets Renovate commit bumps to this file, since GitHub rejects
-# workflow-file updates from tokens without it. Do not use a classic
-# PAT - `repo` scope reaches every repository the owner can access, and
-# this secret grants enough to open pull requests. Renovate's PRs are
-# authored by the token's user and pass through the same scan and
-# review gates as any other pull request.
+# pull-requests read/write, issues read/write, AND workflows
+# read/write. Issues write is needed because Renovate manages PR
+# metadata through the issues API (a 403 there was observed live);
+# workflows write lets Renovate commit bumps to this file, since
+# GitHub rejects workflow-file updates from tokens without it. Do not
+# use a classic PAT - `repo` scope reaches every repository the owner
+# can access, and this secret grants enough to open pull requests.
+# Renovate's PRs are authored by the token's user and pass through the
+# same scan and review gates as any other pull request.
 
 on:
   schedule:
