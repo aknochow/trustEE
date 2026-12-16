@@ -30,7 +30,7 @@ jobs:
           # 200 (any alert count) = alerts enabled; non-zero = disabled or
           # unreachable, reported with its own remediation text either way.
           if ! out="$(gh api "repos/${GITHUB_REPOSITORY}/dependabot/alerts" --jq 'length' 2>&1)"; then
-            echo "::error title=Dependabot alerts are disabled::The Dependabot alerts setting was turned off, so vulnerable pins in requirements.txt are no longer detected. Re-enable Dependabot alerts and security updates in repository settings."
+            echo "::error title=Dependabot alerts check failed::Either the alerts setting was turned off (re-enable Dependabot alerts and security updates in repository settings) or this run cannot read the endpoint (check the security-events permission). Raw output follows."
             echo "$out" >&2
             exit 1
           fi
