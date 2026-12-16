@@ -51,8 +51,11 @@ jobs:
           # Alerts being on says nothing about this toggle: without it, no
           # CVE-scoped fix PR is ever opened, and the transitive-CVE channel
           # is dead while the guard above stays green.
-          enabled="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '.enabled' 2>/dev/null || echo unreachable)"
-          paused="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '.paused' 2>/dev/null || echo unreachable)"
+          # One call: the two fields must be read from the same response, or
+          # a mid-run settings change makes them disagree.
+          state="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '"\(.enabled) \(.paused)"' 2>/dev/null || echo unreachable)"
+          set -- $state
+          enabled="$1"; paused="${2:-}"
           if [ "$enabled" = "true" ] && [ "$paused" = "false" ]; then
             echo "Dependabot security updates enabled and not paused."
           elif [ "$enabled" = "true" ]; then
