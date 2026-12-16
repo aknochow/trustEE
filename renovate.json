@@ -138,5 +138,6 @@
       "enabled": false
     }
   ],
-  "groupName": "dependencies"
+  "groupName": "dependencies",
+  "separateMajorMinor": false
 }

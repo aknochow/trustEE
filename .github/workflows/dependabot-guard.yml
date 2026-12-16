@@ -1,0 +1,34 @@
+name: Dependabot guard
+
+# The transitive-CVE compensating control for the lock-discipline rule in
+# renovate.json is Dependabot security updates - a repository setting,
+# deliberately not a dependabot.yml (that schema requires an updates
+# entry, and any pip entry would reintroduce direct lock edits). A
+# setting that nothing checks is a setting that silently dies: this
+# guard fails the run if Dependabot alerts are ever disabled on the
+# repository, so the compensating control is enforced, not attested.
+
+on:
+  schedule:
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check-dependabot-enabled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dependabot alerts must be enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # 200 (any alert count) = alerts enabled; 403 "disabled" = the
+          # compensating control is gone and the run fails loudly.
+          if ! count="$(gh api "repos/${GITHUB_REPOSITORY}/dependabot/alerts" --jq 'length' 2>/dev/null)"; then
+            echo "::error title=Dependabot is disabled::The Dependabot security-updates setting was turned off. Transitive CVEs in requirements.txt then have no automated channel (Renovate's is deliberately disabled by the lock-discipline rule in renovate.json). Re-enable Dependabot alerts and security updates in repository settings."
+            exit 1
+          fi
+          echo "Dependabot alerts enabled; ${count} current alerts."
