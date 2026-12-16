@@ -122,11 +122,6 @@
       "allowedVersions": "<3.0.0"
     },
     {
-      "description": "All dependency bumps land as ONE pull request per Renovate run - the review model is a single combined bump PR, not one PR per package. The lock-discipline rule (requirements.txt unmanaged) and the cosign v2 cap still apply within the group.",
-      "groupName": "dependencies",
-      "separateMultipleMajor": false
-    },
-    {
       "description": "Action and image digest updates are routine and safe to group, and they share the single combined bump PR: this rule keeps its match scope for clarity but joins the 'dependencies' group like everything else, so a run produces exactly one bump PR.",
       "matchDatasources": [
         "docker",
@@ -136,14 +131,13 @@
       "groupName": "dependencies"
     },
     {
-      "description": "requirements.txt is the hash lock of requirements.in and must be regenerated, not edited: only the .in is managed (by the custom manager). The native pip-requirements manager is disabled for the lock so transitive versions only move on a deliberate relock. Compensating control for transitive CVEs: Dependabot security updates - a repository-settings feature, enabled 2026-12-15 and verified via the Dependabot alerts API - scans requirements.txt for vulnerable pins and opens CVE-scoped fix PRs independent of any config file. A .github/dependabot.yml is deliberately absent: Dependabot's schema rejects a config without at least one updates entry, and any pip version-update entry would reintroduce the direct-lock edits this rule disables. Routine bumps via relock; security patches via Dependabot. The builder's hash-locked file (.github/ee-builder-requirements.txt) stays managed - it has no .in, and CI's --require-hashes install verifies every edit.",
-      "matchManagers": [
-        "pip-requirements"
-      ],
+      "description": "requirements.txt is the hash lock of requirements.in and must be regenerated, not edited: only the .in is managed (by the custom manager). All managers are disabled for the lock (matchFileNames only - the manager name for pip lockfiles is not stable across Renovate versions) so transitive versions only move on a deliberate relock. Compensating control for transitive CVEs: Dependabot security updates - a repository-settings feature, enabled 2026-12-15 and enforced daily by .github/workflows/dependabot-guard.yml - scans requirements.txt for vulnerable pins and opens CVE-scoped fix PRs independent of any config file. A .github/dependabot.yml is deliberately absent: Dependabot's schema rejects a config without at least one updates entry, and any pip version-update entry would reintroduce the direct-lock edits this rule disables. Routine bumps via relock; security patches via Dependabot. The builder's hash-locked file (.github/ee-builder-requirements.txt) stays managed - it has no .in, and CI's --require-hashes install verifies every edit.",
       "matchFileNames": [
         "requirements.txt"
       ],
       "enabled": false
     }
-  ]
+  ],
+  "groupName": "dependencies",
+  "separateMajorMinor": false
 }

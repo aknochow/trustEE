@@ -1,0 +1,74 @@
+name: Dependabot guard
+
+# The transitive-CVE compensating control for the lock-discipline rule in
+# renovate.json is Dependabot alerts AND security updates - two separate
+# repository settings, deliberately not a dependabot.yml (that schema
+# requires an updates entry, and any pip entry would reintroduce direct
+# lock edits). Settings that nothing checks are settings that silently
+# die: this guard fails the run if either half is ever disabled, so the
+# compensating control is enforced, not attested.
+
+on:
+  schedule:
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  # The dependabot-alerts endpoint requires this; nothing else is granted.
+  security-events: read
+
+jobs:
+  check-dependabot-enabled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dependabot alerts must be enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          # 200 (any alert count) = alerts enabled; non-zero = disabled or
+          # unreachable, reported with its own remediation text either way.
+          if ! out="$(gh api "repos/${GITHUB_REPOSITORY}/dependabot/alerts" --jq 'length' 2>&1)"; then
+            echo "::error title=Dependabot alerts check failed::Either the alerts setting was turned off (re-enable Dependabot alerts and security updates in repository settings) or this run cannot read the endpoint (check the security-events permission). Raw output follows."
+            echo "$out" >&2
+            exit 1
+          fi
+          echo "Dependabot alerts enabled; ${out} current alerts."
+
+      - name: Dependabot security updates must be enabled
+        env:
+          # The automated-security-fixes endpoint requires admin READ access,
+          # which GITHUB_TOKEN cannot grant (no such permission block scope).
+          # ADMIN_CHECK_TOKEN is a fine-grained PAT scoped to this repository
+          # with Administration: Read ONLY - it exists solely for this check.
+          GH_TOKEN: ${{ secrets.ADMIN_CHECK_TOKEN }}
+        run: |
+          set -uo pipefail
+          # The endpoint answers 200 with {"enabled": bool, "paused": bool}
+          # when it can serve the check at all - the status line alone cannot
+          # distinguish enabled from disabled, so the body is authoritative.
+          # Alerts being on says nothing about this toggle: without it, no
+          # CVE-scoped fix PR is ever opened, and the transitive-CVE channel
+          # is dead while the guard above stays green.
+          # One call: the two fields must be read from the same response, or
+          # a mid-run settings change makes them disagree. stderr is kept so
+          # an unreachable endpoint reports its actual cause.
+          err="$(mktemp)"
+          if ! state="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '"\(.enabled) \(.paused)"' 2>"$err")"; then
+            echo "::error title=Dependabot security updates check failed::ADMIN_CHECK_TOKEN is missing or insufficient (needs a fine-grained PAT with Administration: Read on this repository), or the endpoint is unreachable. Raw error: $(head -1 "$err")"
+            rm -f "$err"
+            exit 1
+          fi
+          rm -f "$err"
+          set -- $state
+          enabled="$1"; paused="${2:-}"
+          if [ "$enabled" = "true" ] && [ "$paused" = "false" ]; then
+            echo "Dependabot security updates enabled and not paused."
+          elif [ "$enabled" = "true" ]; then
+            echo "::error title=Dependabot security updates are paused::Automated security fixes are enabled but paused, so CVE-scoped fix PRs for requirements.txt are not being opened. Unpause them in repository settings."
+            exit 1
+          else
+            echo "::error title=Dependabot security updates are disabled::Automated security fixes are off, so CVE-scoped fix PRs for requirements.txt are never opened. Re-enable them in repository settings."
+            exit 1
+          fi
