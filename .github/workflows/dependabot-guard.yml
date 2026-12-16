@@ -38,17 +38,22 @@ jobs:
 
       - name: Dependabot security updates must be enabled
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The automated-security-fixes endpoint requires admin READ access,
+          # which GITHUB_TOKEN cannot grant (no such permission block scope).
+          # ADMIN_CHECK_TOKEN is a fine-grained PAT scoped to this repository
+          # with Administration: Read ONLY - it exists solely for this check.
+          GH_TOKEN: ${{ secrets.ADMIN_CHECK_TOKEN }}
         run: |
           set -uo pipefail
-          # 204 = security updates enabled; anything else (including a 404,
-          # which exits gh non-zero under -e) = the fix-PR channel is off.
+          # 200/204 = security updates enabled; 404 = disabled. Alerts being
+          # on says nothing about this toggle: without it, no CVE-scoped fix
+          # PR is ever opened, and the transitive-CVE channel is dead while
+          # the guard above stays green.
           status="$(gh api -i "repos/${GITHUB_REPOSITORY}/automated-security-fixes" 2>&1 | head -1 | tr -d '\r' || true)"
           case "$status" in
-            *204*) echo "Dependabot security updates enabled." ;;
+            *200*|*204*) echo "Dependabot security updates enabled." ;;
             *)
-              echo "::error title=Dependabot security updates are disabled::Alerts may be on, but automated security fixes are off, so CVE-scoped fix PRs for requirements.txt are never opened. Re-enable automated security fixes in repository settings."
-              echo "$status" >&2
+              echo "::error title=Dependabot security updates check failed::Either the automated-security-fixes toggle is off (re-enable it in repository settings) or ADMIN_CHECK_TOKEN is missing/insufficient (needs a fine-grained PAT with Administration: Read on this repository). Status: $status"
               exit 1
               ;;
           esac
