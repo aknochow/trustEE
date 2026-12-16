@@ -51,15 +51,17 @@ jobs:
           # Alerts being on says nothing about this toggle: without it, no
           # CVE-scoped fix PR is ever opened, and the transitive-CVE channel
           # is dead while the guard above stays green.
-          enabled="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '.enabled' 2>&1 || true)"
-          case "$enabled" in
-            true) echo "Dependabot security updates enabled." ;;
-            false)
-              echo "::error title=Dependabot security updates are disabled::Automated security fixes are off, so CVE-scoped fix PRs for requirements.txt are never opened. Re-enable them in repository settings."
-              exit 1
-              ;;
-            *)
-              echo "::error title=Dependabot security updates check failed::ADMIN_CHECK_TOKEN is missing or insufficient (needs a fine-grained PAT with Administration: Read on this repository). Raw output: $enabled"
-              exit 1
-              ;;
-          esac
+          enabled="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '.enabled' 2>/dev/null || echo unreachable)"
+          paused="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '.paused' 2>/dev/null || echo unreachable)"
+          if [ "$enabled" = "true" ] && [ "$paused" = "false" ]; then
+            echo "Dependabot security updates enabled and not paused."
+          elif [ "$enabled" = "true" ]; then
+            echo "::error title=Dependabot security updates are paused::Automated security fixes are enabled but paused, so CVE-scoped fix PRs for requirements.txt are not being opened. Unpause them in repository settings."
+            exit 1
+          elif [ "$enabled" = "false" ]; then
+            echo "::error title=Dependabot security updates are disabled::Automated security fixes are off, so CVE-scoped fix PRs for requirements.txt are never opened. Re-enable them in repository settings."
+            exit 1
+          else
+            echo "::error title=Dependabot security updates check failed::ADMIN_CHECK_TOKEN is missing or insufficient (needs a fine-grained PAT with Administration: Read on this repository)."
+            exit 1
+          fi
