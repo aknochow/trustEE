@@ -54,10 +54,12 @@ jobs:
           # enabled from disabled, so the body is authoritative. Alerts being
           # on says nothing about this toggle: without it, no CVE-scoped fix
           # PR is ever opened, and the transitive-CVE channel is dead while
-          # the guard above stays green.
+          # the guard above stays green. stderr is captured to a file so
+          # an unreachable endpoint reports its actual cause rather than
+          # being misread as a settings failure.
           err="$(mktemp)"
           if ! state="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '"\(.enabled) \(.paused)"' 2>"$err")"; then
-            echo "::error title=Dependabot security updates check failed::ADMIN_CHECK_TOKEN is missing or insufficient (needs a fine-grained PAT with Administration: Read on this repository), or the endpoint is unreachable. Raw error: $(head -1 "$err")"
+            echo "::error title=Dependabot security updates check failed::ADMIN_CHECK_TOKEN is missing or insufficient (needs a fine-grained PAT with Administration: Read and Dependabot alerts: Read on this repository), or the endpoint is unreachable. Raw error: $(head -1 "$err")"
             rm -f "$err"
             exit 1
           fi
