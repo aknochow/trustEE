@@ -45,15 +45,21 @@ jobs:
           GH_TOKEN: ${{ secrets.ADMIN_CHECK_TOKEN }}
         run: |
           set -uo pipefail
-          # 200/204 = security updates enabled; 404 = disabled. Alerts being
-          # on says nothing about this toggle: without it, no CVE-scoped fix
-          # PR is ever opened, and the transitive-CVE channel is dead while
-          # the guard above stays green.
-          status="$(gh api -i "repos/${GITHUB_REPOSITORY}/automated-security-fixes" 2>&1 | head -1 | tr -d '\r' || true)"
-          case "$status" in
-            *200*|*204*) echo "Dependabot security updates enabled." ;;
+          # The endpoint answers 200 with {"enabled": bool, "paused": bool}
+          # when it can serve the check at all - the status line alone cannot
+          # distinguish enabled from disabled, so the body is authoritative.
+          # Alerts being on says nothing about this toggle: without it, no
+          # CVE-scoped fix PR is ever opened, and the transitive-CVE channel
+          # is dead while the guard above stays green.
+          enabled="$(gh api "repos/${GITHUB_REPOSITORY}/automated-security-fixes" --jq '.enabled' 2>&1 || true)"
+          case "$enabled" in
+            true) echo "Dependabot security updates enabled." ;;
+            false)
+              echo "::error title=Dependabot security updates are disabled::Automated security fixes are off, so CVE-scoped fix PRs for requirements.txt are never opened. Re-enable them in repository settings."
+              exit 1
+              ;;
             *)
-              echo "::error title=Dependabot security updates check failed::Either the automated-security-fixes toggle is off (re-enable it in repository settings) or ADMIN_CHECK_TOKEN is missing/insufficient (needs a fine-grained PAT with Administration: Read on this repository). Status: $status"
+              echo "::error title=Dependabot security updates check failed::ADMIN_CHECK_TOKEN is missing or insufficient (needs a fine-grained PAT with Administration: Read on this repository). Raw output: $enabled"
               exit 1
               ;;
           esac
