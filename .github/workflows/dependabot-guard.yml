@@ -26,28 +26,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          # 200 (any alert count) = alerts enabled; 403 "disabled" = the
-          # compensating control is gone. stderr is shown, not swallowed,
-          # so a permission failure reports as itself instead of masquerading
-          # as a disabled-setting failure.
-          count="$(gh api "repos/${GITHUB_REPOSITORY}/dependabot/alerts" --jq 'length')"
-          echo "Dependabot alerts enabled; ${count} current alerts."
+          set -uo pipefail
+          # 200 (any alert count) = alerts enabled; non-zero = disabled or
+          # unreachable, reported with its own remediation text either way.
+          if ! out="$(gh api "repos/${GITHUB_REPOSITORY}/dependabot/alerts" --jq 'length' 2>&1)"; then
+            echo "::error title=Dependabot alerts are disabled::The Dependabot alerts setting was turned off, so vulnerable pins in requirements.txt are no longer detected. Re-enable Dependabot alerts and security updates in repository settings."
+            echo "$out" >&2
+            exit 1
+          fi
+          echo "Dependabot alerts enabled; ${out} current alerts."
 
       - name: Dependabot security updates must be enabled
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          # 204 = security updates enabled; 404 = disabled. Alerts being on
-          # says nothing about this toggle: without it, no CVE-scoped fix PR
-          # is ever opened, and the transitive-CVE channel is dead while
-          # the guard above stays green.
-          status="$(gh api -i "repos/${GITHUB_REPOSITORY}/automated-security-fixes" 2>/dev/null | head -1 | tr -d '\r')"
+          set -uo pipefail
+          # 204 = security updates enabled; anything else (including a 404,
+          # which exits gh non-zero under -e) = the fix-PR channel is off.
+          status="$(gh api -i "repos/${GITHUB_REPOSITORY}/automated-security-fixes" 2>&1 | head -1 | tr -d '\r' || true)"
           case "$status" in
             *204*) echo "Dependabot security updates enabled." ;;
             *)
-              echo "::error title=Dependabot security updates are disabled::Dependabot alerts are on but security updates are off, so CVE-scoped fix PRs for requirements.txt are never opened. Re-enable automated security fixes in repository settings."
+              echo "::error title=Dependabot security updates are disabled::Alerts may be on, but automated security fixes are off, so CVE-scoped fix PRs for requirements.txt are never opened. Re-enable automated security fixes in repository settings."
+              echo "$status" >&2
               exit 1
               ;;
           esac
