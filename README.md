@@ -1,5 +1,7 @@
 # trustEE
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/aknochow/trustEE/badge)](https://scorecard.dev/viewer/?uri=github.com/aknochow/trustEE)
+
 A hardened execution environment for Ansible Automation Platform, built to be
 audited, signed and scanned rather than trusted on reputation.
 
