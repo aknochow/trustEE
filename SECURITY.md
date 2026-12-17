@@ -14,7 +14,7 @@ Please include:
 
 You can expect an acknowledgement within a few days and an assessment with a
 fix or a documented decision. Responses are **best-effort; there is no SLA**,
-and only the most recent release is expected to carry fixes (see below). This
+and only the most recent release is expected to carry fixes (see "Supported versions" below). This
 is a small project, so please allow for that rather than assuming silence is
 disinterest.
 
