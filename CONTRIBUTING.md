@@ -49,6 +49,23 @@ Review is by a maintainer (see `CODEOWNERS`). Say what you want reviewed if it
 is a draft; do not merge your own change without a review unless it is a
 one-line fix to something already approved.
 
+## What "tested" means here
+
+There is no unit test suite to extend, because there is no library to unit
+test. The tests are the gates that run on every pull request, and they are
+not optional garnish:
+
+- the multi-arch image build, ending in `scripts/ee_smoke.py` against the
+  built image — installed versions, runtime uid, writable paths, `/bin/sh`;
+- `scripts/ee_lock_check.py` — the lock cannot drift from its input pins;
+- `scripts/ee_repo_scan.py` — no credentials, internal hostnames, home paths
+  or private IPs in the tree;
+- the Trivy gate — a build with a fixable HIGH or CRITICAL finding fails.
+
+A change that passes these is tested, to the extent this project can
+meaningfully verify it. A change that weakens one of them is not, whatever its
+diff says.
+
 ## Changing a dependency
 
 This is the checklist reviewers will hold you to. It is also in the pull
@@ -76,6 +93,12 @@ Maintainers release by tagging `vX.Y.Z` and publishing a GitHub Release; the
 workflow publishes `:X.Y.Z`, moves `:latest` only when the tag is the highest
 release, signs and attests the image, and appends the generated changelog to the
 release body. `docs/rollback.md` covers what to record and how to roll back.
+
+Every release carries notes naming what changed and why — dependency bumps,
+security fixes and behavior changes called out individually. "Minor fixes" is
+not a release note. This practice applies from the next release; it is not
+retrofitted onto releases already published, which keep the notes they were
+given.
 
 ## Security
 

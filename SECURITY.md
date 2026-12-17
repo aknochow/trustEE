@@ -13,8 +13,10 @@ Please include:
 - the smallest reproduction you have.
 
 You can expect an acknowledgement within a few days and an assessment with a
-fix or a documented decision. This is a small project, so please allow for that
-rather than assuming silence is disinterest.
+fix or a documented decision. Responses are **best-effort; there is no SLA**,
+and only the most recent release is expected to carry fixes (see below). This
+is a small project, so please allow for that rather than assuming silence is
+disinterest.
 
 ## What is in scope
 
