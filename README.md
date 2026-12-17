@@ -51,6 +51,16 @@ Ansible can create its temporary directory under `HOME=/var/lib/awx`.
 
 Details and the reasoning behind each: [`docs/design-decisions.md`](docs/design-decisions.md).
 
+## Release policy
+
+trustEE tracks **latest** and says so up front. There are no backports, and
+pins are not held on end-of-life or vulnerable branches in the name of
+compatibility. Consumers lingering on old tags inherit their vulnerabilities;
+consumers needing a slower cadence can pin the digest or fork the build
+definition. Using trustEE as the base for your own image is a supported,
+documented use — see
+[`docs/build-your-own.md`](docs/build-your-own.md).
+
 ## Compatibility
 
 This image is designed so that automation talks to clusters through modules:
@@ -86,7 +96,7 @@ podman pull "ghcr.io/aknochow/trustee:${version}"
 ```
 
 Every tag is a multi-arch index for `linux/amd64` and `linux/arm64`. The
-package is private, so pulling requires credentials. `:main` tracks the branch
+package is public, and pulling anonymously works. `:main` tracks the branch
 tip and moves on every change to the image definition — useful for following
 development, not for pinning. All tags — the per-architecture images, older
 releases, and the publish pipeline's internal `pending-` staging pointers —
@@ -108,6 +118,13 @@ python3 scripts/ee_smoke.py --image trustee:smoke
 [`docs/build.md`](docs/build.md) covers what `ansible-builder` generates and why
 there is no Containerfile to edit. [`docs/troubleshooting.md`](docs/troubleshooting.md)
 covers the failures people actually hit.
+
+## Build on it
+
+trustEE is intended as a base. Two supported ways to extend it — a small
+`FROM`-based derived image, or a fork of the whole build definition — plus how
+to verify and sign the result:
+[`docs/build-your-own.md`](docs/build-your-own.md).
 
 ## Contribute
 
