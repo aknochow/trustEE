@@ -80,8 +80,8 @@ env:
   # the moment Red Hat's signatures become v3-verifiable. Until then a
   # single COSIGN_VERSION would force a choice between trusting the base
   # check and being able to sign.
-  BASE_COSIGN_VERSION: v2.5.3
-  SYFT_VERSION: v1.57.2
+  BASE_COSIGN_VERSION: v2.6.6
+  SYFT_VERSION: v1.58.0
 
 jobs:
   # The scan gates publishing. On a push to main, repo-scan.yml and this

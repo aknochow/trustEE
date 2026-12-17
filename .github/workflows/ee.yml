@@ -59,8 +59,8 @@ env:
   # cannot verify against a pinned key (verified live against v3.1.6,
   # 2026-12-14). Re-test on every base digest bump. This workflow builds
   # and gates only; it signs nothing, so it installs no cosign v3.
-  BASE_COSIGN_VERSION: v2.5.3
-  SYFT_VERSION: v1.57.2
+  BASE_COSIGN_VERSION: v2.6.6
+  SYFT_VERSION: v1.58.0
 
 jobs:
   build:
