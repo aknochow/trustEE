@@ -176,3 +176,27 @@ verified by installing the lock with `--require-hashes` against both
 
 **Would change if:** a dependency could not be resolved universally, or a
 platform-specific pin became unavoidable.
+
+## kubernetes.core 7.0.0: the breaking removals are accepted
+
+**Decision:** the image ships `kubernetes.core` 7.0.0. The breaking changes
+relative to 6.6.0 — removal of the `helm` `wait_timeout` parameter (use
+`timeout`), removal of the `k8s_exec` `return_code` return value (use
+`rc`), and removal of `k8s_service` `merge_type=json` support — are
+accepted. They will not be back-ported, shimmed, or held below the major to
+preserve compatibility.
+
+**Why:** this execution environment is built for a known set of projects,
+and none of them use the removed interfaces. Carrying backwards-compatibility
+support for parameters no in-scope workload calls would add maintenance cost
+without protecting any consumer. The `requires_ansible` floor for 7.0.0 is
+`>=2.16.0` (checked against Galaxy), unchanged from 6.6.0 and satisfied by
+the pinned `ansible-core` 2.20.12, and the collection installs cleanly on
+both architectures with the version asserted exactly by `ee_smoke.py`.
+
+**Would change if:** an in-scope playbook or job template requires one of
+the removed interfaces — then either migrate that consumer, or pin the
+collection below 7.0.0 as a deliberate, separately reviewed change, never
+silently — or the Red Hat-certified collection stream required by the AAP
+version in use constrains the major. If so, the pin follows that stream,
+the same policy applied to `ansible-core`.

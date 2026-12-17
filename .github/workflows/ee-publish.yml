@@ -80,8 +80,8 @@ env:
   # the moment Red Hat's signatures become v3-verifiable. Until then a
   # single COSIGN_VERSION would force a choice between trusting the base
   # check and being able to sign.
-  BASE_COSIGN_VERSION: v2.5.3
-  SYFT_VERSION: v1.57.2
+  BASE_COSIGN_VERSION: v2.6.6
+  SYFT_VERSION: v1.58.0
 
 jobs:
   # The scan gates publishing. On a push to main, repo-scan.yml and this
@@ -220,8 +220,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$ARCH" in
-            amd64) sum=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b ;;
-            arm64) sum=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6 ;;
+            amd64) sum=8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8 ;;
+            arm64) sum=3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2 ;;
             *) echo "unsupported architecture $ARCH" >&2; exit 1 ;;
           esac
           curl -fsSL -o syft.tar.gz \

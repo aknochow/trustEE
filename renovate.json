@@ -136,6 +136,16 @@
         "requirements.txt"
       ],
       "enabled": false
+    },
+    {
+      "description": "The base image must stay on the 3.12 builder line: the 3.15 builder ships no /usr/bin/python3 (python3 lives in /usr/local/bin), which breaks ansible-builder's pip_install $PYCMD invocation - observed live, EE build failed at STEP 15/17 on both architectures. Digest updates within the 3.12-builder tag are still allowed; moving to a newer Python line is a deliberate, separately-qualified change.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "registry.access.redhat.com/hi/python"
+      ],
+      "allowedVersions": "/^3\\.12-builder$/"
     }
   ],
   "groupName": "dependencies",
