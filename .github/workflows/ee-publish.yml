@@ -68,7 +68,7 @@ env:
   # Signs and attests THIS repository's images. Keyless OIDC; both v2 and v3
   # verify these signatures (checked live 2026-12-14), so consumers are not
   # pinned to a major version for our artifacts.
-  COSIGN_VERSION: v3.1.6
+  COSIGN_VERSION: v3.1.7
   # Verifies the RED HAT base image only, and exists as a separate version
   # because the two consumers have incompatible requirements: Red Hat
   # publishes v2-format simple-signing signatures, and cosign v3 cannot
