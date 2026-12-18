@@ -4,40 +4,29 @@
 # regenerate it from this file so the hashes stay consistent.
 #
 #   uv pip compile --universal --generate-hashes --python-version 3.12 \
-#       --no-binary psycopg2 --emit-build-options requirements.in -o requirements.txt
+#       --emit-build-options requirements.in -o requirements.txt
 #
 # `--universal` resolves once for every supported platform, so the single
 # requirements.txt is usable for both linux/amd64 and linux/arm64. Verified
 # by installing the lock with `--require-hashes` against
 # x86_64-unknown-linux-gnu and aarch64-unknown-linux-gnu.
 #
-# `--no-binary psycopg2` builds psycopg2 from source against the system libpq
-# instead of using the psycopg2-binary wheel. The wheel statically bundles
-# libpq and OpenSSL, which hides those libraries (and their CVEs) from image
-# scanners. A source build links the system libraries, so they are visible to
-# Trivy and get fixed by rebuilding the base image.
-#
 # Version policy: ansible-core tracks the newest ansible-core stream that Red
 # Hat ships for AAP (2.20 at the time of writing) rather than the newest PyPI
 # release. See docs/design-decisions.md. Everything else tracks the newest
 # stable release.
+#
+# This image is the general-purpose minimal base. Workload-specific Python
+# libraries (boto3, psycopg2, ...) belong in derived images; see
+# docs/build-your-own.md.
 
 ansible-core==2.20.12
 ansible-runner==2.4.3
 
-# Kubernetes / OpenShift automation.
+# Kubernetes automation, the same client kubernetes.core drives.
 kubernetes==37.0.3
+# kubernetes.core patch semantics.
 jsonpatch==1.48
-# community.okd's openshift_auth fetches an OAuth token. Already a transitive
-# dependency of kubernetes; pinned directly because the image now depends on the
-# behaviour rather than happening to get it.
-requests-oauthlib==2.0.0
-
-# AWS automation.
-boto3==1.44.22
-
-# PostgreSQL automation. Source build, see the note above.
-psycopg2==2.9.13
 
 # Used directly by playbooks and by several collections.
 jmespath==1.1.0

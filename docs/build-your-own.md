@@ -50,6 +50,14 @@ RUN ansible-galaxy collection install -r /tmp/galaxy.yml
 USER 1000
 ```
 
+This is also how you add back what trustEE deliberately does not ship:
+`amazon.aws`, `community.postgresql`, `community.okd` and the clients they
+need (`boto3`, `psycopg2`, `requests-oauthlib`). Pin the collections at exact
+versions in `galaxy-requirements.yml`, compile your Python additions with
+`uv pip compile --universal --generate-hashes --python-version 3.12 \
+  --emit-build-options requirements.in -o requirements.txt`, and pin both
+`FROM` by digest.
+
 Rules that keep the result trustworthy:
 
 - **Pin `FROM` by digest**, with the version tag for readability. The current
@@ -106,9 +114,9 @@ CA bundles, internal mirrors. Copy, then adapt:
   dependency-bump bot (see `renovate.json`) proposing changes through the same
   review gate you apply to your own code.
 - `docs/design-decisions.md` — read this before deleting anything. Every
-  surprising absence in trustEE (no cluster CLI, no `aiobotocore`, no EOL
-  pins held for compatibility) is a decision there. Delete the ones you do not
-  adopt, keep the reasons for the ones you do.
+  surprising absence in trustEE (no cluster CLI, no workload-specific
+  dependencies, no EOL pins held for compatibility) is a decision there.
+  Delete the ones you do not adopt, keep the reasons for the ones you do.
 
 Re-derive `.trivyignore.yaml` from the first scan of *your* image. Keep only
 exceptions you can justify, each with a reason and an expiry, or delete it

@@ -29,22 +29,6 @@ support for a stream this image can run. ansible-core 2.22 and later need
 Python 3.13 on the control node, so taking those means moving the base image to
 `hi/python:3.13-builder` first. That is a base-image change, not a pin bump.
 
-## psycopg2 is built from source against the system libpq
-
-**Decision:** ship `psycopg2` compiled from source against the base image's
-`libpq`, not the `psycopg2-binary` wheel.
-
-**Why:** the wheel statically bundles its own libpq and OpenSSL. Libraries
-bundled that way are invisible to image scanners — they are not RPMs and not
-Python packages — so a CVE in the bundled copy shows up nowhere. Building
-against the system library makes the dependency chain visible to the scanner
-and fixes come in with the base image rather than waiting for a wheel rebuild.
-The cost is a build toolchain (`gcc`, `python3.12-devel`, `libpq-devel`) in the
-build stages only; it is removed before the final image is assembled.
-
-**Would change if:** the build toolchain could not be kept out of the final
-image, or a platform we target could not build psycopg2 from source.
-
 ## The base image is the `-builder` variant
 
 **Decision:** `hi/python:3.12-builder`, pinned by digest.
@@ -146,22 +130,28 @@ v2-format signatures against a pinned key. Then drop the `BASE_COSIGN_VERSION`
 install and the version guard in `ee_verify_base.sh`, and re-verify both the
 base image and a published image before merging.
 
-## aiobotocore is deliberately not installed
+## The image carries no workload-specific dependencies
 
-**Decision:** `amazon.aws` declares `aiobotocore` in its execution environment
-requirements, and this image does not install it.
+**Decision:** the image ships ansible-core, ansible-runner and exactly three
+general-purpose collections (`kubernetes.core`, `community.general`,
+`ansible.posix`) plus their hash-locked Python closure. `amazon.aws`,
+`community.postgresql` and `community.okd` — and the `boto3`, `psycopg2` and
+direct `requests-oauthlib` pins that served them — are not included.
 
-**Why:** only two files in `amazon.aws` import it, both EDA event-source plugins
-(`aws_sqs_queue`, `aws_cloudtrail`). No module or action plugin imports it, so
-nothing in a job template needs it. It also cannot coexist with current
-`boto3`: `aiobotocore` pins `botocore<1.43.118`, while current `boto3` requires
-`botocore` 1.44.x, so including it would mean holding `boto3` back a minor
-release for a dependency that job templates never load.
+**Why:** trustEE is the general-purpose, minimal base other projects consume
+and build on (`docs/build-your-own.md`). Earlier revisions bundled
+cloud/database/OpenShift-auth dependencies that one specific consumer needed;
+that made the public image opinionated for a workload it does not know. A base
+intended for arbitrary automation cannot carry the dependencies of every
+workload it might host, and carrying one consumer's set was scope, not
+necessity. Consumers add what they need in a derived image, with the same
+verify-and-pin discipline.
 
-**Would change if:** trustEE is used as an EDA decision environment rather than
-an execution environment. That means pinning `boto3`, `botocore`, and
-`aiobotocore` together at a mutually compatible set and dropping the exclusion
-in `execution-environment.yml`.
+**Would change if:** a dependency became universal for the overwhelming
+majority of in-scope consumers — not for one project. Even then it would be
+added as a deliberate, separately reviewed decision, never as a drive-by. The
+removal, not the re-addition, is the direction of travel: the build fails on
+anything unaccounted for, so earning a place back means arguing for it.
 
 ## The Python lock is universal, not per-architecture
 

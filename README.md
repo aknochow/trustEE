@@ -21,10 +21,10 @@ The design rules:
 - **It is built to be verified.** Every image is signed keyless, its SBOM is
   attested, and a build fails on a fixable HIGH or CRITICAL finding.
 - **It is deliberately minimal.** Tooling earns its place or is supplied at
-  runtime. No cluster CLI, no cloud CLI: `kubernetes.core` and `community.okd`
-  cover cluster work, and the prebuilt client binaries carried dependency CVEs
-  that cannot be fixed from here. The build refuses to produce an image that
-  contains one.
+  runtime. No cluster CLI, no cloud CLI, no workload-specific dependencies:
+  `kubernetes.core` covers cluster work, and the prebuilt client binaries
+  carried dependency CVEs that cannot be fixed from here. The build refuses to
+  produce an image that contains one.
 
 ## Contents
 
@@ -66,9 +66,8 @@ documented use — see
 ## Compatibility
 
 This image is designed so that automation talks to clusters through modules:
-`kubernetes.core` for objects, patches and waits, and `community.okd`'s
-`openshift_auth` for authentication — which matters because OpenShift's
-`kubeadmin` cannot authenticate with HTTP Basic, only through the OAuth flow.
+`kubernetes.core` for objects, patches and waits, and the Python client it
+drives.
 
 Two consequences worth knowing before adopting it:
 
@@ -76,8 +75,18 @@ Two consequences worth knowing before adopting it:
   or `kubectl` exits 127 immediately. Authentication loops are worse: a retrying
   `oc login` fails after roughly thirty minutes of apparent hanging.
 - **It is therefore not a drop-in replacement** for OpenShift automation that
-  predates the modules. Moving those playbooks to `openshift_auth` plus a
-  rendered kubeconfig is the migration, and it happens outside this repository.
+  predates the modules; those playbooks belong in a derived image that adds
+  `community.okd` and the OAuth flow they need (see
+  [`docs/build-your-own.md`](docs/build-your-own.md)).
+- **Workload-specific dependencies are not here.** Cloud provider clients
+  (`amazon.aws`, `boto3`), database drivers (`community.postgresql`,
+  `psycopg2`) and OpenShift authentication (`community.okd` and its direct
+  `requests-oauthlib` pin) were removed: they served a specific consumer, not
+  the general-purpose base. Add them in your own derived image — the same
+  verify-and-pin discipline applies, and it is a small `Containerfile`. (The
+  `requests-oauthlib` library is still installed as a transitive dependency of
+  the `kubernetes` client, at the same version it was pinned at — the direct
+  pin is what left.)
 
 If a workflow genuinely needs an administrative client (`oc adm must-gather`,
 `oc debug node/…`), it belongs in a private build variant rather than here. The

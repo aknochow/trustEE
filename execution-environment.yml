@@ -2,12 +2,17 @@
 # trustEE - a hardened execution environment for AAP automation.
 #
 # What this image is:
-#   A minimal, non-root, digest-pinned execution environment for running
-#   HyperShift, OpenShift, and AAP automation. It contains ansible-core,
-#   ansible-runner, a small pinned collection set, and nothing else. Cluster
-#   tooling is deliberately absent; see the note in additional_build_steps. Python dependencies are installed from a hash-locked lock file and
-#   collections are pinned to exact versions; the build fails rather than
-#   resolve a range.
+#   A minimal, non-root, digest-pinned execution environment built to be a
+#   general-purpose base: other projects consume it and layer their own
+#   collections and Python libraries on top (see docs/build-your-own.md). It
+#   contains ansible-core, ansible-runner, three general-purpose collections,
+#   a hash-locked Python closure, git/tar/gzip/openssh-clients/jq/curl, and
+#   nothing else. Cluster tooling is deliberately absent; see the note in
+#   additional_build_steps. Python dependencies are installed from a
+#   hash-locked lock file and collections are pinned to exact versions; the
+#   build fails rather than resolve a range. Workload-specific dependencies
+#   (cloud provider clients, database drivers, OpenShift auth) do not belong
+#   here.
 #
 # What this image is deliberately NOT:
 #   - No cluster CA. Trust is provided by the cluster the automation targets
@@ -22,10 +27,6 @@
 #   hi/python image ships no /bin/sh, and Ansible runs every task through
 #   /bin/sh. ansible-builder switches to root for the build stages and leaves
 #   the final image on uid 1000, which AAP accepts.
-#
-# psycopg2 is built from source against the base image's libpq rather than
-# using the psycopg2-binary wheel, because the wheel statically bundles libpq
-# and OpenSSL where image scanners cannot see them. See requirements.in.
 #
 # Build:
 #   ansible-builder build --container-runtime podman --squash all \
@@ -60,53 +61,34 @@ dependencies:
     package_pip: "--require-hashes -r /tmp/ee-requirements.txt"
   galaxy: collections-requirements.yml
   python: requirements.txt
-  # Collections declare their runtime Python needs as version ranges. Every
-  # one of those packages is already pinned in requirements.txt, so they are
-  # dropped here rather than resolved beside the lock. Two exclusions are not
-  # merely deduplication:
-  #
-  #   psycopg2-binary  community.postgresql asks for the wheel. We ship the
-  #                    source build of psycopg2 instead; the wheel would
-  #                    shadow it. See requirements.in.
-  #   aiobotocore      amazon.aws asks for it for its EDA event-source plugins
-  #                    only. No module or action plugin imports it, and its
-  #                    botocore pin (<1.43.118) conflicts with the current
-  #                    boto3/botocore, so including it would force those down a
-  #                    minor release. Deliberate omission, see
-  #                    docs/design-decisions.md.
-  #
-  # pytest and pytest-mock are test-only dependencies of community.postgresql.
+  # Collections declare their runtime Python needs as version ranges. The
+  # remaining collections declare exactly these three (kubernetes.core 7.0.0:
+  # kubernetes, requests-oauthlib, jsonpatch; verified against the published
+  # tarball). All three are already pinned in requirements.txt, so they are
+  # dropped here rather than resolved beside the lock. community.general and
+  # ansible.posix declare nothing.
   exclude:
     python:
       - kubernetes
       - requests-oauthlib
       - jsonpatch
-      - psycopg2-binary
-      - boto3
-      - botocore
-      - aiobotocore
-      - pytest
-      - pytest-mock
 
 additional_build_steps:
-  # Runtime packages plus the toolchain needed to build psycopg2 from source.
-  # The build toolchain is removed in append_base, before the final stage is
-  # created from this one, so it never ships. libpq is installed explicitly so
-  # that removing libpq-devel does not take the runtime library with it.
+  # Runtime packages.
   prepend_base:
     # curl is already in the base, but relying on that makes an undeclared
     # dependency: a base update could drop it and break a playbook at run time.
     # Declaring it costs nothing and makes the dependency real.
-    - RUN $PKGMGR install -y git tar gzip openssh-clients jq curl libpq gcc python3.12-devel libpq-devel && $PKGMGR clean all
+    - RUN $PKGMGR install -y git tar gzip openssh-clients jq curl && $PKGMGR clean all
     # ansible-builder installs ansible_core.package_pip from this path above.
     - COPY _build/requirements.txt /tmp/ee-requirements.txt
   append_base:
-    - RUN $PKGMGR remove -y gcc python3.12-devel libpq-devel && $PKGMGR clean all && rm -f /tmp/ee-requirements.txt
-  # The builder stage installs the same lock again. That is a no-op once the
-  # base stage has installed it, but the toolchain is present in case pip does
-  # need to rebuild psycopg2. This stage is discarded, so nothing leaks.
+    - RUN rm -f /tmp/ee-requirements.txt
+  # The builder stage re-installs the Python lock from requirements.txt to
+  # build wheels for the final image. PIP_OPTS is expanded by
+  # ansible-builder's assemble script into the pip invocation, so the wheel
+  # build stays hash-verified against the lock. This stage is discarded.
   prepend_builder:
-    - RUN $PKGMGR install -y gcc python3.12-devel libpq-devel && $PKGMGR clean all
     - ENV PIP_OPTS="--require-hashes"
   append_final:
     # Labels. Everything here describes THIS image; the base image's OCI labels
@@ -118,7 +100,7 @@ additional_build_steps:
     - ARG TRUSTEE_REVISION=unknown
     - LABEL org.opencontainers.image.source="https://github.com/aknochow/trustEE"
     - LABEL org.opencontainers.image.title="trustEE"
-    - LABEL org.opencontainers.image.description="A hardened execution environment for AAP automation (HyperShift, OpenShift, AAP)."
+    - LABEL org.opencontainers.image.description="A hardened, minimal execution environment for AAP automation, built to be consumed and extended."
     - LABEL org.opencontainers.image.url="https://github.com/aknochow/trustEE"
     - LABEL org.opencontainers.image.documentation="https://github.com/aknochow/trustEE#readme"
     - LABEL org.opencontainers.image.licenses="Apache-2.0"
