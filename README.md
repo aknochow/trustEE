@@ -80,10 +80,13 @@ Two consequences worth knowing before adopting it:
   [`docs/build-your-own.md`](docs/build-your-own.md)).
 - **Workload-specific dependencies are not here.** Cloud provider clients
   (`amazon.aws`, `boto3`), database drivers (`community.postgresql`,
-  `psycopg2`) and OpenShift authentication (`community.okd`,
-  `requests-oauthlib`) were removed: they served a specific consumer, not the
-  general-purpose base. Add them in your own derived image — the same
-  verify-and-pin discipline applies, and it is a small `Containerfile`.
+  `psycopg2`) and OpenShift authentication (`community.okd` and its direct
+  `requests-oauthlib` pin) were removed: they served a specific consumer, not
+  the general-purpose base. Add them in your own derived image — the same
+  verify-and-pin discipline applies, and it is a small `Containerfile`. (The
+  `requests-oauthlib` library is still installed as a transitive dependency of
+  the `kubernetes` client, at the same version it was pinned at — the direct
+  pin is what left.)
 
 If a workflow genuinely needs an administrative client (`oc adm must-gather`,
 `oc debug node/…`), it belongs in a private build variant rather than here. The
