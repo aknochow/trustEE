@@ -54,7 +54,9 @@ This is also how you add back what trustEE deliberately does not ship:
 `amazon.aws`, `community.postgresql`, `community.okd` and the clients they
 need (`boto3`, `psycopg2`, `requests-oauthlib`). Pin the collections at exact
 versions in `galaxy-requirements.yml`, compile your Python additions with
-`uv pip compile --universal --generate-hashes`, and pin both `FROM` by digest.
+`uv pip compile --universal --generate-hashes --python-version 3.12 \
+  --emit-build-options requirements.in -o requirements.txt`, and pin both
+`FROM` by digest.
 
 Rules that keep the result trustworthy:
 
