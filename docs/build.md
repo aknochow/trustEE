@@ -69,8 +69,3 @@ On macOS the `podman` machine only mounts your home directory by default, so put
 the archive somewhere under `$HOME` if `/tmp` is not shared — otherwise Trivy
 reports the archive as missing.
 
-## Why some dependencies are built from source
-
-`psycopg2` is compiled against the system `libpq` rather than installed from the
-`psycopg2-binary` wheel. The wheel bundles its own libpq and OpenSSL, where image
-scanners cannot see them. See `docs/design-decisions.md`.

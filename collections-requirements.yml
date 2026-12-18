@@ -6,28 +6,21 @@
 # resolve one. scripts/ee_smoke.py asserts that the versions installed in the
 # image match this file exactly.
 #
+# This is the general-purpose, minimal set for consumers to build on. Workloads
+# that need more (amazon.aws, community.postgresql, community.okd, ...) belong
+# in a derived image; see docs/build-your-own.md.
+#
 # requires_ansible for these releases (checked against ansible-core 2.20):
 #   kubernetes.core       >= 2.16.0
 #   community.general     >= 2.19.0
 #   ansible.posix         >= 2.16.0
-#   amazon.aws            >= 2.18.0
-#   community.postgresql  >= 2.9.10
-#   community.okd         >= 2.16.0
 collections:
-  # kubernetes.core 7.0.0: breaking removals accepted (helm wait_timeout,
-  # k8s_exec return_code, k8s_service merge_type=json) - see
-  # docs/design-decisions.md
   - name: kubernetes.core
+    # Deliberately on the newest major: the breaking removals were accepted in
+    # docs/design-decisions.md (kubernetes.core 7.0.0). Do not downgrade without
+    # recording a replacement decision.
     version: "7.0.0"
   - name: community.general
     version: "14.1.0"
   - name: ansible.posix
     version: "2.2.2"
-  - name: amazon.aws
-    version: "12.2.0"
-  - name: community.postgresql
-    version: "5.1.5"
-  # openshift_auth lives here: it obtains an OpenShift OAuth token, which is the
-  # oc-free way to authenticate since kubeadmin cannot use HTTP Basic.
-  - name: community.okd
-    version: "6.0.0"

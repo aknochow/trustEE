@@ -77,7 +77,7 @@ request template.
 
    ```bash
    uv pip compile --universal --generate-hashes --python-version 3.12 \
-     --no-binary psycopg2 --emit-build-options requirements.in -o requirements.txt
+     --emit-build-options requirements.in -o requirements.txt
    ```
 
    CI fails if `requirements.txt` disagrees with `requirements.in`, because the
