@@ -14,6 +14,9 @@
 #   community.postgresql  >= 2.9.10
 #   community.okd         >= 2.16.0
 collections:
+  # kubernetes.core 7.0.0: breaking removals accepted (helm wait_timeout,
+  # k8s_exec return_code, k8s_service merge_type=json) - see
+  # docs/design-decisions.md
   - name: kubernetes.core
     version: "7.0.0"
   - name: community.general
